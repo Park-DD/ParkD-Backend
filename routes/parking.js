@@ -11,6 +11,7 @@ const { getRestrictionType } = require("../parking-sign-classification");
 const router = express.Router();
 const nyLongIsland = "+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +datum=NAD83 +units=us-ft +no_defs";
 const searchRadiusMeters = 120;
+const newestParkingFirst = [["parkedAt", "DESC"], ["id", "DESC"]];
 const feetPerMeter = 1 / 0.3048006096;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const carImageDirectory = path.join(__dirname, "..", "uploads", "car-images");
@@ -203,12 +204,13 @@ async function getCurrentParkingState(user) {
     const spots = await ParkingSpot.findAll({
       where: { carId: { [Op.in]: cars.map(car => car.id) } },
       include: [{ model: ParkingSign, as: "sign" }],
-      order: [["parkedAt", "DESC"]],
+      order: newestParkingFirst,
     });
 
     for (const spot of spots) {
       if (!parkingByCar.has(spot.carId)) {
         parkingByCar.set(spot.carId, {
+          id: spot.id,
           carId: spot.carId,
           parkedAt: spot.parkedAt.toISOString(),
           location: { latitude: spot.latitude, longitude: spot.longitude },
@@ -425,6 +427,31 @@ router.patch("/parking-state/selected-car", async (req, res) => {
   res.status(200).json({ selectedCarId: carId });
 });
 
+router.delete("/cars/:carId/parking/:spotId", async (req, res) => {
+  const carId = requireUuid(req.params.carId, "carId");
+  const spotId = requireUuid(req.params.spotId, "spotId");
+  const user = await getOrCreateUser(req.clerkUserId);
+
+  await db.transaction(async transaction => {
+    const car = await Car.findOne({ where: { id: carId, userId: user.id }, lock: true, transaction });
+    if (!car) {
+      throw new ApiError(404, "Car not found.");
+    }
+
+    const currentSpot = await ParkingSpot.findOne({ where: { carId }, order: newestParkingFirst, transaction });
+    if (!currentSpot) {
+      return;
+    }
+    if (currentSpot.id !== spotId.toLowerCase()) {
+      throw new ApiError(409, "This car has a newer parking spot. Check the current pin before clearing it.");
+    }
+
+    // Clear legacy duplicate rows too so an older pin cannot reappear after a move.
+    await ParkingSpot.destroy({ where: { carId }, transaction });
+  });
+  res.status(204).end();
+});
+
 router.put("/parking-state/current", async (req, res) => {
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const carId = requireUuid(body.carId, "carId");
@@ -436,9 +463,9 @@ router.put("/parking-state/current", async (req, res) => {
   }
 
   const user = await getOrCreateUser(req.clerkUserId);
-  // Replacing a car's current spot and associating its optional sign must be atomic.
-  await db.transaction(async transaction => {
-    const car = await Car.findOne({ where: { id: carId, userId: user.id }, transaction });
+  // Serialize spot saves and clears for this car on the same row lock.
+  const spot = await db.transaction(async transaction => {
+    const car = await Car.findOne({ where: { id: carId, userId: user.id }, lock: true, transaction });
     if (!car) {
       throw new ApiError(404, "Car not found.");
     }
@@ -453,7 +480,7 @@ router.put("/parking-state/current", async (req, res) => {
       where: { carId },
       transaction,
     });
-    await ParkingSpot.create({
+    return ParkingSpot.create({
       carId,
       latitude,
       longitude,
@@ -462,7 +489,7 @@ router.put("/parking-state/current", async (req, res) => {
     }, { transaction });
   });
 
-  res.status(200).json({ status: "saved" });
+  res.status(200).json({ status: "saved", id: spot.id, parkedAt: spot.parkedAt.toISOString() });
 });
 
 router.get("/parking-signs/nearby", async (req, res) => {
