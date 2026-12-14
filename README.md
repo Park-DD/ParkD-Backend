@@ -24,7 +24,7 @@ Copy `.env.example` to `.env` and set these required values:
 - `CLERK_SECRET_KEY`: server-only key used to verify Clerk sessions. Never put it in the Expo app.
 - `PORT` (optional): HTTP port; defaults to `3000`.
 
-On startup, a single line lists the names of any missing settings. The app adds the parking tables and updates the existing `Users` table for Clerk-linked accounts when it starts.
+On startup, a single line lists the names of any missing settings. The app adds the parking tables and updates the existing `Users` table for Clerk-linked accounts. If an older database has multiple user rows for the same Clerk ID, startup consolidates them in one transaction and enforces one row per Clerk ID. Cars keep their IDs and parking spots.
 
 Run the API from this directory:
 
@@ -63,7 +63,27 @@ Sequelize SQL output and dotenv startup tips are quiet by default. The CSV impor
 
 ## Import parking signs
 
-Import the supplied NYC parking-sign CSV into PostgreSQL before using nearby sign lookup:
+Preview any UTF-8 parking sign CSV from the Backend directory. Use a new output directory each run.
+
+```bash
+npm run import:parking-signs -- /path/to/signs.csv --preview --out ./preview
+```
+
+ParkD matches the full header set and delimiter against JSON profiles in `sign-profiles/`. Header order can change. The NYC and Austin profiles are included. A new or ambiguous format writes `./preview.mapping.json` and stops before importing. Review suggested fields and fill in missing information once per source. Keep the original CSV unchanged.
+
+- Set country (two-letter code), region, city, dataset, IANA timezone, and geographic bounds in west, south, east, north order. Use a unique dataset name per source.
+- Map `columns` from ParkD field names to exact source headers. Use x for longitude or easting and y for latitude or northing. Specify `EPSG:4326` for WGS84 degrees or the source's verified proj4 definition for projected coordinates. Set decimal to a period or comma. Delimiters supported are comma, semicolon, tab and pipe. Geometry-only feeds need point extraction first.
+- Map sign_code or description, preferably both. Other fields are optional. Remove incorrect guesses. Use filters such as `{"Status":["Active"]}` to allow exact trimmed source values. Missing mapped IDs and unusable coordinates go to excluded.csv.
+- Keep reviewOnly true until the source is verified. Austin is a mixed inventory. Review asset and QA fields before treating any row as a parking sign. Unmapped categories stay UNKNOWN. Only assign a category to a code after verifying all its uses, for example `"categories":{"ABC":"NO_STANDING"}`. See sign-profiles.js for allowed values. Category alone never activates reminders.
+- Save the reviewed file in sign-profiles/ for automatic recognition or pass it explicitly, especially when different cities share a layout. Headers alone cannot identify a jurisdiction with certainty.
+
+```bash
+npm run import:parking-signs -- /path/to/signs.csv --profile ./preview.mapping.json --preview --out ./reviewed
+```
+
+Check report.json, profile.json, signs.csv, catalog.csv and excluded.csv. Ignore partial output after errors. Source row numbers count logical records including the header, skipping blank lines. Fingerprints identify exact source content within a jurisdiction and dataset, not a permanent asset across edits. Preserve the original file for unmapped fields. Treat output as untrusted text when opening in spreadsheet software.
+
+Only the built-in NYC profile can write to PostgreSQL because live map queries use NYC coordinates. Other profiles always generate previews. For live NYC import omit `--preview` as below. This also creates a timestamped preview alongside the CSV unless you specify `--out`.
 
 ```bash
 npm run import:parking-signs -- /path/to/Parking_Regulation_Locations_and_Signs.csv
@@ -92,18 +112,33 @@ The reminder parser supports simple NYC alternate-side street-cleaning schedules
 
 User-specific `/api` endpoints require a valid Clerk bearer token. Public NYC sign data is available without a token.
 
+Write endpoints validate their request bodies and reject unknown fields, including fields inside `location`. Schema errors return `400` with an `error` summary and a `details` array. Each entry has a `field` path and a `message`.
+
+```json
+{
+  "error": "Invalid request body.",
+  "details": [{ "field": "location.latitude", "message": "Latitude must be a number." }]
+}
+```
+
 - `GET /api/parking-state` returns a user's cars, selected car, and current parking.
-- `POST /api/cars` creates a car and selects it. Send `name`, `make`, `model`, and `color` as multipart form fields and an optional `image` file (JPEG, PNG, WebP, HEIC, HEIF, AVIF, or GIF; maximum 5 MB). Name defaults to the make and model.
-- `PATCH /api/cars/:carId` updates an owned car's name, make, model, color, and optional photo using the same multipart fields as `POST /api/cars`.
-- `DELETE /api/cars/:carId` deletes an owned car, its current parking spot, and its uploaded photo.
+- `POST /api/cars` creates a car and selects it. Send required fields `name`, `make`, `model` and optional `color` as JSON. Each field has a 100-character limit. The nickname must be unique per account, ignoring case and repeated spaces. Startup numbers duplicate legacy nicknames in creation order.
+- `PATCH /api/cars/:carId` updates an owned car's name, make, model and color using the same JSON fields as `POST /api/cars`.
+- `DELETE /api/cars/:carId` deletes an owned car and its current parking spot.
 - `DELETE /api/cars/:carId/parking/:spotId` clears the current spot for an owned car. It returns `204` if no spot remains and `409` if the car has a newer spot.
 - `PATCH /api/cars/:carId/parking/:spotId` updates the current spot's optional `note` (up to 240 characters) or `reminderEnabled` preference. Use `null` to remove the note.
-- `GET /api/cars/:carId/image` returns an owned car's uploaded photo and requires authentication.
 
-Car photos are currently stored on the backend filesystem in `uploads/car-images`; back up that directory with the database. Move the image storage adapter to cloud object storage before deploying to hosts with ephemeral filesystems.
-- `PATCH /api/parking-state/selected-car` selects an owned car. Body: `{ "carId" }`.
-- `PUT /api/parking-state/current` saves the current spot and replaces the user's prior current spot. Body: `{ "carId", "location": { "latitude", "longitude" }, "signId" }`; `signId` may be `null`.
+- `PATCH /api/parking-state/selected-car` sets `carId` to an owned car's UUID or `null` to clear the selection.
+- `PUT /api/parking-state/current` replaces the current spot for the specified car. Required fields are `carId` and `location` with numeric `latitude` and `longitude`. Optional fields are `signId`, `note`, and the boolean `reminderEnabled`. The sign and note may be `null`.
 - `GET /api/parking-signs/tiles/:z/:x/:y.pbf` returns a cacheable Mapbox Vector Tile for zoom levels 16–20. Tile bounds are queried against the imported PostgreSQL coordinates; sign categories, panel counts, and street sides are encoded into the tile. The response includes an ETag and public cache headers.
 - `GET /api/parking-signs/:signId` returns complete rule descriptions for a mapped sign location. The map calls this after a user taps a tile feature.
 - `GET /api/parking-signs/nearby?latitude=...&longitude=...` remains available to authenticated clients as a center-radius lookup.
 - `GET /health` is a public health check.
+
+## Profile admin dashboard
+
+Set the Clerk user's **public metadata** to include `{"role":"admin"}` in the same Clerk instance used by the app and API. Preserve unrelated metadata. Refresh the signed-in user or sign in again. The app shows **My profile → Admin dashboard** for this exact value. Organization roles and user-editable metadata do not grant access. The API reloads the Clerk user for each request and scopes each upload to its creator.
+
+Install the updated frontend dependencies and rebuild existing native development clients for Expo Document Picker. Restart the API. Choose a UTF-8 CSV up to 512 MiB. The reverse proxy and host must also support that upload size and duration. Check inferred headers, timezone, coordinate system and bounds. Review counts and up to five standardized examples. Only the built-in, unmodified NYC profile can publish. The final confirmation upserts the accepted rows in one database transaction. Existing rows absent from the file are retained. Custom mappings can be saved after a successful preview with accepted signs. Saved mappings are per Clerk user, delimiter and header set. Recheck the jurisdiction when different cities share headers.
+
+Run this implementation on a single persistent API instance. Mapping files live under `uploads/import-mappings`. The server keeps up to eight jobs in memory and stages files in temporary directories. Idle jobs expire at the hourly check after upload. Restarting the process loses job state and may leave temporary files. Keep the screen open for progress. Closing the page does not cancel publication. Large imports need disk space for both input and output and memory for the deduplication index. Before scaling to multiple instances, use shared storage and a durable job queue.
