@@ -1,33 +1,23 @@
-require("dotenv").config();
+require("dotenv").config({ quiet: true });
 
 const express = require("express");
 const cors = require("cors");
+const logRequest = require("./request-logging");
 
 const app = express();
 
+app.use(logRequest);
+
 const requiredEnvironment = [
-  {
-    name: "DATABASE_URL",
-    purpose: "PostgreSQL connection string used to store users, cars, parking spots, and signs.",
-  },
-  {
-    name: "CLERK_PUBLISHABLE_KEY",
-    purpose: "Clerk application publishable key used by the backend to verify sessions.",
-  },
-  {
-    name: "CLERK_SECRET_KEY",
-    purpose: "Server-only Clerk secret key used to verify signed-in users. Never put this in the Expo app.",
-  },
+  "DATABASE_URL",
+  "CLERK_PUBLISHABLE_KEY",
+  "CLERK_SECRET_KEY",
 ];
 
 async function start() {
-  const missingEnvironment = requiredEnvironment.filter(({ name }) => !process.env[name]?.trim());
+  const missingEnvironment = requiredEnvironment.filter(name => !process.env[name]?.trim());
   if (missingEnvironment.length > 0) {
-    console.error("Server startup aborted. The following required environment variables are missing:");
-    for (const { name, purpose } of missingEnvironment) {
-      console.error(`- ${name}: ${purpose}`);
-    }
-    console.error("Add the missing values to Backend/.env, then restart the backend.");
+    console.error(`[API] Add missing settings to Backend/.env: ${missingEnvironment.join(", ")}.`);
     process.exitCode = 1;
     return;
   }
@@ -51,25 +41,19 @@ async function start() {
     const auth = getAuth(req);
     const { isAuthenticated, userId } = auth;
     if (!isAuthenticated || !userId) {
-      const { reason, message } = auth.debug();
-      console.warn(
-        `Unauthenticated API request ${req.method} ${req.path}; ` +
-        `Authorization header present: ${Boolean(req.get("authorization"))}; ` +
-        `Clerk reason: ${reason || "unknown"}; ` +
-        `detail: ${message || "no additional detail"}`,
-      );
       return res.status(401).json({ error: "Authentication required." });
     }
     req.clerkUserId = userId;
     next();
   }, parkingRouter);
 
-  // Keep internal errors in server logs; expose detailed messages only for client errors.
+  // Avoid logging exception details, which may contain request data or credentials.
   app.use((error, req, res, next) => {
     if (res.headersSent) {
-      return next(error);
+      console.error("[HTTP] Response interrupted after headers were sent.");
+      res.destroy();
+      return;
     }
-    console.error("Request failed:", error);
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600
       ? error.status
       : 500;
@@ -80,14 +64,19 @@ async function start() {
 
   await syncDatabase();
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, "0.0.0.0", () => {
-    console.log(`Server running on port ${port}`);
+  const server = app.listen(port, "0.0.0.0");
+  server.once("listening", () => {
+    console.log(`[API] Listening on port ${port}.`);
+  });
+  server.once("error", () => {
+    console.error(`[API] Could not listen on port ${port}.`);
+    process.exitCode = 1;
   });
 }
 
 if (require.main === module) {
-  start().catch(error => {
-    console.error("Server could not start:", error);
+  start().catch(() => {
+    console.error("[API] Startup failed before the server could listen. Check Clerk and PostgreSQL configuration.");
     process.exitCode = 1;
   });
 }

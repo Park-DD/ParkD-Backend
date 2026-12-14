@@ -146,7 +146,7 @@ async function main() {
 
 main()
   .catch(error => {
-    console.error("Parking sign CSV import failed:", error);
+    console.error("Parking sign CSV import failed due to an internal error.");
     process.exitCode = 1;
   })
   .finally(async () => {

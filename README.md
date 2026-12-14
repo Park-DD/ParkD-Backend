@@ -5,6 +5,7 @@ The Express API is the source of truth for parking data. It verifies Clerk sessi
 ## Project structure
 
 - `app.js` configures Express, Clerk authentication, public sign routes, and startup.
+- `request-logging.js` decides which completed requests appear in the API terminal.
 - `routes/parking.js` implements authenticated car and parking operations.
 - `routes/parkingSignTiles.js` serves public vector tiles and parking-sign details.
 - `models/` defines the Sequelize tables, relationships, and compatibility sync.
@@ -23,7 +24,7 @@ Copy `.env.example` to `.env` and set these required values:
 - `CLERK_SECRET_KEY`: server-only key used to verify Clerk sessions. Never put it in the Expo app.
 - `PORT` (optional): HTTP port; defaults to `3000`.
 
-On startup, the backend logs each missing variable and what it is used for. The app adds the parking tables and updates the existing `Users` table for Clerk-linked accounts when it starts.
+On startup, a single line lists the names of any missing settings. The app adds the parking tables and updates the existing `Users` table for Clerk-linked accounts when it starts.
 
 Run the API from this directory:
 
@@ -39,6 +40,28 @@ npm test
 ```
 
 Set `EXPO_PUBLIC_API_BASE_URL` in the Expo app to a URL the device can reach. Use the computer's LAN IP for physical-device development.
+
+## Reading the API logs
+
+| Output | Meaning |
+| --- | --- |
+| `[API] Listening on port 3000.` | The database setup finished and Express is ready. |
+| `[HTTP] 204 3.2ms` | A request finished. The fields are HTTP status and elapsed time. |
+| `[HTTP] 401 …` | Check that the frontend and backend use the same Clerk application and that the user has a current session. |
+| `[HTTP] 5xx …` on stderr | The backend returned a server error. Check which request failed in the client's Network panel. |
+| `[nodemon]` | Development watcher startup, file changes, or a process restart. |
+
+Panning or zooming can fetch several parking-sign tiles at once. Successful tile responses (including `304` cache revalidations), successful health checks, and successful browser preflights are quiet by default. Their `4xx` and `5xx` responses still appear. To see every completed request during a tile or connectivity investigation, restart the backend with:
+
+```bash
+LOG_HTTP_REQUESTS=all npm run dev
+```
+
+You can also set `LOG_HTTP_REQUESTS=all` in your local `.env` and restart. Keep the frontend and API in separate terminals so bundler and request output stay easy to follow. Check connectivity with `curl -i http://localhost:3000/health`. On a phone, test the same endpoint using the computer's LAN address.
+
+Sequelize SQL output and dotenv startup tips are quiet by default. The CSV importer reports its own progress and totals when run explicitly. Use a short, actionable message for a distinct app failure. The request log already covers a rejected request, so route handlers only need an additional line when a separate operation fails, such as uploaded-file cleanup. Keep URLs, headers, request and response bodies, raw exceptions, credentials, IDs, and coordinates out of app logs.
+
+## Import parking signs
 
 Import the supplied NYC parking-sign CSV into PostgreSQL before using nearby sign lookup:
 

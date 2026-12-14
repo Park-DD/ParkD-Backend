@@ -275,8 +275,8 @@ router.post("/cars", parseCarImage, async (req, res) => {
     });
   } catch (error) {
     if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(unlinkError => {
-        console.error("Could not remove car photo after car creation failed:", unlinkError);
+      await fs.promises.unlink(req.file.path).catch(() => {
+        console.error("Could not remove a car photo after car creation failed.");
       });
     }
     throw error;
@@ -312,8 +312,8 @@ router.patch("/cars/:carId", parseCarImage, async (req, res) => {
   const car = await Car.findOne({ where: { id: carId, userId: user.id } });
   if (!car) {
     if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(error => {
-        console.error("Could not remove uploaded photo for unknown car:", error);
+      await fs.promises.unlink(req.file.path).catch(() => {
+        console.error("Could not remove an uploaded photo for an unknown car.");
       });
     }
     throw new ApiError(404, "Car not found.");
@@ -332,16 +332,16 @@ router.patch("/cars/:carId", parseCarImage, async (req, res) => {
     });
   } catch (error) {
     if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(unlinkError => {
-        console.error("Could not remove car photo after car update failed:", unlinkError);
+      await fs.promises.unlink(req.file.path).catch(() => {
+        console.error("Could not remove a car photo after car update failed.");
       });
     }
     throw error;
   }
 
   if (req.file && previousImageKey) {
-    await fs.promises.unlink(path.join(carImageDirectory, previousImageKey)).catch(error => {
-      console.error("Could not remove replaced car photo:", error);
+    await fs.promises.unlink(path.join(carImageDirectory, previousImageKey)).catch(() => {
+      console.error("Could not remove a replaced car photo.");
     });
   }
 
