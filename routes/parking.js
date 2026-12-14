@@ -1,31 +1,19 @@
 const express = require("express");
 const proj4 = require("proj4");
-const multer = require("multer");
-const fs = require("node:fs");
-const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { nicknameIndex } = require("../models/car-nicknames");
 const { Op } = require("sequelize");
 const { db, User, Car, ParkingSign, ParkingSpot } = require("../models");
 const { getRestrictionType } = require("../parking-sign-classification");
 const { getReminderDeadline } = require("../parking-reminder-rules");
 const { emailRemindersConfigured } = require("../parking-reminder-email");
+const validateBody = require("../validate-body");
+const { uuid, carBody, selectedCarBody, parkingDetailsBody, currentParkingBody } = require("./parking-body-schemas");
 
 const router = express.Router();
 const nyLongIsland = "+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +datum=NAD83 +units=us-ft +no_defs";
 const searchRadiusMeters = 120;
 const newestParkingFirst = [["parkedAt", "DESC"], ["id", "DESC"]];
 const feetPerMeter = 1 / 0.3048006096;
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const carImageDirectory = path.join(__dirname, "..", "uploads", "car-images");
-const imageExtensions = {
-  "image/avif": ".avif",
-  "image/gif": ".gif",
-  "image/heic": ".heic",
-  "image/heif": ".heif",
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-};
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -43,53 +31,13 @@ function requireNumber(value, name, minimum, maximum) {
 }
 
 function requireUuid(value, name) {
-  if (typeof value !== "string" || !uuidPattern.test(value)) {
+  if (!uuid.safeParse(value).success) {
     throw new ApiError(400, `${name} is invalid.`);
   }
   return value;
 }
 
-function normalizeParkingNote(value) {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  if (typeof value !== "string" || value.trim().length > 240) {
-    throw new ApiError(400, "Keep the parking note to 240 characters.");
-  }
-  return value.trim() || null;
-}
-
-const uploadCarImage = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, callback) => {
-      fs.mkdir(carImageDirectory, { recursive: true }, error => callback(error, carImageDirectory));
-    },
-    filename: (req, file, callback) => {
-      callback(null, `${randomUUID()}${imageExtensions[file.mimetype]}`);
-    },
-  }),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, callback) => {
-    if (!imageExtensions[file.mimetype]) {
-      callback(new ApiError(400, "Car photos must be JPEG, PNG, WebP, HEIC, HEIF, AVIF, or GIF images."));
-      return;
-    }
-    callback(null, true);
-  },
-});
-
-function parseCarImage(req, res, next) {
-  uploadCarImage.single("image")(req, res, error => {
-    if (error instanceof multer.MulterError) {
-      error.status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    }
-    next(error);
-  });
-}
-
-function getImagePath(car) {
-  return car.imageKey ? `/api/cars/${car.id}/image` : null;
-}
+const validateCarBody = validateBody(carBody);
 
 function getStreetLabel(sign) {
   const intersection = [sign.fromStreet, sign.toStreet].filter(Boolean).join(" & ");
@@ -245,7 +193,6 @@ async function getCurrentParkingState(user) {
       make: car.make,
       model: car.model,
       color: car.color || "",
-      imagePath: getImagePath(car),
       parking: parkingByCar.get(car.id) || null,
     })),
     selectedCarId,
@@ -258,47 +205,13 @@ router.get("/parking-state", async (req, res) => {
   res.status(200).json(await getCurrentParkingState(user));
 });
 
-router.post("/cars", parseCarImage, async (req, res) => {
-  const body = req.body;
-  const requestedName = typeof body.name === "string" ? body.name.trim() : "";
-  const make = typeof body.make === "string" ? body.make.trim() : "";
-  const model = typeof body.model === "string" ? body.model.trim() : "";
-  const color = typeof body.color === "string" ? body.color.trim() : "";
-  const name = requestedName || `${make} ${model}`.trim();
-  if (
-    !make || !model || name.length > 100 || make.length > 100 || model.length > 100 ||
-    color.length > 100
-  ) {
-    throw new ApiError(400, "A car make and model are required; name, make, model, and color must be 100 characters or fewer.");
-  }
-
+router.post("/cars", validateCarBody, async (req, res) => {
   const user = await getOrCreateUser(req.clerkUserId);
-  let car;
-  try {
-    car = await db.transaction(async transaction => {
-      const createdCar = await Car.create(
-        {
-          name,
-          make,
-          model,
-          color: color || null,
-          imageKey: req.file?.filename || null,
-          imageMimeType: req.file?.mimetype || null,
-          userId: user.id,
-        },
-        { transaction },
-      );
-      await user.update({ selectedCarId: createdCar.id }, { transaction });
-      return createdCar;
-    });
-  } catch (error) {
-    if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(() => {
-        console.error("Could not remove a car photo after car creation failed.");
-      });
-    }
-    throw error;
-  }
+  const car = await db.transaction(async transaction => {
+    const createdCar = await Car.create({ ...req.body, userId: user.id }, { transaction });
+    await user.update({ selectedCarId: createdCar.id }, { transaction });
+    return createdCar;
+  });
   res.status(201).json({
     car: {
       id: car.id,
@@ -306,62 +219,21 @@ router.post("/cars", parseCarImage, async (req, res) => {
       make: car.make,
       model: car.model,
       color: car.color || "",
-      imagePath: getImagePath(car),
     },
   });
 });
 
-router.patch("/cars/:carId", parseCarImage, async (req, res) => {
-  const carId = requireUuid(req.params.carId, "carId");
-  const body = req.body;
-  const requestedName = typeof body.name === "string" ? body.name.trim() : "";
-  const make = typeof body.make === "string" ? body.make.trim() : "";
-  const model = typeof body.model === "string" ? body.model.trim() : "";
-  const color = typeof body.color === "string" ? body.color.trim() : "";
-  const name = requestedName || `${make} ${model}`.trim();
-  if (
-    !make || !model || name.length > 100 || make.length > 100 || model.length > 100 ||
-    color.length > 100
-  ) {
-    throw new ApiError(400, "A car make and model are required; name, make, model, and color must be 100 characters or fewer.");
-  }
-
+router.patch("/cars/:carId", (req, res, next) => {
+  requireUuid(req.params.carId, "carId");
+  next();
+}, validateCarBody, async (req, res) => {
+  const { carId } = req.params;
   const user = await getOrCreateUser(req.clerkUserId);
   const car = await Car.findOne({ where: { id: carId, userId: user.id } });
   if (!car) {
-    if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(() => {
-        console.error("Could not remove an uploaded photo for an unknown car.");
-      });
-    }
     throw new ApiError(404, "Car not found.");
   }
-
-  const previousImageKey = car.imageKey;
-  try {
-    await car.update({
-      name,
-      make,
-      model,
-      color: color || null,
-      ...(req.file
-        ? { imageKey: req.file.filename, imageMimeType: req.file.mimetype }
-        : {}),
-    });
-  } catch (error) {
-    if (req.file) {
-      await fs.promises.unlink(req.file.path).catch(() => {
-        console.error("Could not remove a car photo after car update failed.");
-      });
-    }
-    throw error;
-  }
-
-  if (req.file && previousImageKey) {
-    await fs.promises.unlink(path.join(carImageDirectory, previousImageKey)).catch(() => {
-      console.error("Could not remove a replaced car photo.");
-    });
-  }
+  await car.update(req.body);
 
   res.status(200).json({
     car: {
@@ -370,7 +242,6 @@ router.patch("/cars/:carId", parseCarImage, async (req, res) => {
       make: car.make,
       model: car.model,
       color: car.color || "",
-      imagePath: getImagePath(car),
     },
   });
 });
@@ -378,7 +249,6 @@ router.patch("/cars/:carId", parseCarImage, async (req, res) => {
 router.delete("/cars/:carId", async (req, res) => {
   const carId = requireUuid(req.params.carId, "carId");
   const user = await getOrCreateUser(req.clerkUserId);
-  let imageKey = null;
 
   await db.transaction(async transaction => {
     const car = await Car.findOne({
@@ -389,49 +259,17 @@ router.delete("/cars/:carId", async (req, res) => {
       throw new ApiError(404, "Car not found.");
     }
 
-    imageKey = car.imageKey;
     await car.destroy({ transaction });
     if (user.selectedCarId === car.id) {
       await user.update({ selectedCarId: null }, { transaction });
     }
   });
 
-  if (imageKey) {
-    await fs.promises.unlink(path.join(carImageDirectory, imageKey)).catch(error => {
-      if (error.code !== "ENOENT") {
-        console.error("Could not remove a deleted car photo.");
-      }
-    });
-  }
-
   res.status(204).end();
 });
 
-router.get("/cars/:carId/image", async (req, res, next) => {
-  const carId = requireUuid(req.params.carId, "carId");
-  const user = await getOrCreateUser(req.clerkUserId);
-  const car = await Car.findOne({ where: { id: carId, userId: user.id } });
-  if (!car || !car.imageKey) {
-    throw new ApiError(404, "Car photo not found.");
-  }
-
-  const imageFile = path.join(carImageDirectory, car.imageKey);
-  res.status(200);
-  res.type(car.imageMimeType || "application/octet-stream");
-  res.set("Cache-Control", "private, max-age=3600");
-  res.sendFile(imageFile, error => {
-    if (error && !res.headersSent) {
-      next(error);
-    }
-  });
-});
-
-router.patch("/parking-state/selected-car", async (req, res) => {
-  const body = req.body && typeof req.body === "object" ? req.body : {};
-  const { carId } = body;
-  if (carId !== null) {
-    requireUuid(carId, "carId");
-  }
+router.patch("/parking-state/selected-car", validateBody(selectedCarBody), async (req, res) => {
+  const { carId } = req.body;
   const user = await getOrCreateUser(req.clerkUserId);
   if (carId !== null) {
     const car = await Car.findOne({ where: { id: carId, userId: user.id } });
@@ -472,21 +310,8 @@ router.delete("/cars/:carId/parking/:spotId", async (req, res) => {
   res.status(204).end();
 });
 
-router.patch("/cars/:carId/parking/:spotId", async (req, res) => {
-  const body = req.body || {};
-  const update = {};
-  if (Object.hasOwn(body, "note")) {
-    update.note = normalizeParkingNote(body.note);
-  }
-  if (Object.hasOwn(body, "reminderEnabled")) {
-    if (typeof body.reminderEnabled !== "boolean") {
-      throw new ApiError(400, "Choose whether to enable the reminder.");
-    }
-    update.reminderEnabled = body.reminderEnabled;
-  }
-  if (!Object.keys(update).length) {
-    throw new ApiError(400, "Provide a parking note or reminder preference.");
-  }
+router.patch("/cars/:carId/parking/:spotId", validateBody(parkingDetailsBody), async (req, res) => {
+  const update = req.body;
   await withCurrentParkingSpot(req, async (spot, carId, transaction) => {
     if (!spot) {
       throw new ApiError(404, "Parking spot not found.");
@@ -503,20 +328,8 @@ router.patch("/cars/:carId/parking/:spotId", async (req, res) => {
   res.status(200).json(update);
 });
 
-router.put("/parking-state/current", async (req, res) => {
-  const body = req.body && typeof req.body === "object" ? req.body : {};
-  const carId = requireUuid(body.carId, "carId");
-  const latitude = requireNumber(body.location?.latitude, "latitude", -90, 90);
-  const longitude = requireNumber(body.location?.longitude, "longitude", -180, 180);
-  const signId = body.signId ?? null;
-  const note = normalizeParkingNote(body.note);
-  if (Object.hasOwn(body, "reminderEnabled") && typeof body.reminderEnabled !== "boolean") {
-    throw new ApiError(400, "Choose whether to enable the reminder.");
-  }
-  if (signId !== null) {
-    requireUuid(signId, "signId");
-  }
-
+router.put("/parking-state/current", validateBody(currentParkingBody), async (req, res) => {
+  const { carId, location: { latitude, longitude }, signId, note, reminderEnabled: wantsReminder } = req.body;
   const user = await getOrCreateUser(req.clerkUserId);
   // Serialize spot saves and clears for this car on the same row lock.
   const { spot, reminder } = await db.transaction(async transaction => {
@@ -531,7 +344,7 @@ router.put("/parking-state/current", async (req, res) => {
       throw new ApiError(404, "Parking sign not found. Search for nearby signs again.");
     }
     const reminder = sign ? (await serializeSignGroup(sign, transaction)).reminder : null;
-    const reminderEnabled = Boolean(body.reminderEnabled && reminder?.emailAvailable && reminder.status !== "unavailable");
+    const reminderEnabled = Boolean(wantsReminder && reminder?.emailAvailable && reminder.status !== "unavailable");
 
     await ParkingSpot.destroy({
       where: { carId },
@@ -563,6 +376,13 @@ router.get("/parking-signs/nearby", async (req, res) => {
     .status(200)
     .set("X-Data-Source", "postgres")
     .json(await getNearbySignsFromDatabase(x, y));
+});
+
+router.use((error, req, res, next) => {
+  if (error.parent?.constraint === nicknameIndex) {
+    return res.status(409).json({ error: "You already have a car with that nickname. Choose another." });
+  }
+  return next(error);
 });
 
 module.exports = router;
