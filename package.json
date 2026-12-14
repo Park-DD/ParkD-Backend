@@ -7,7 +7,8 @@
     "test": "node --test",
     "dev": "nodemon app.js",
     "start": "node app.js",
-    "import:parking-signs": "node import-parking-signs.js"
+    "import:parking-signs": "node import-parking-signs.js",
+    "reminders:run": "node parking-reminder-worker.js"
   },
   "keywords": [],
   "author": "",

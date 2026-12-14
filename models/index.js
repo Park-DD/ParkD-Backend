@@ -3,6 +3,7 @@ const User = require("./User");
 const Car = require("./Car");
 const ParkingSign = require("./ParkingSign");
 const ParkingSpot = require("./ParkingSpot");
+const ParkingReminderDelivery = require("./ParkingReminderDelivery");
 
 // Users own cars; each car has one current spot, and a spot may optionally reference a sign.
 User.hasMany(Car, {
@@ -15,6 +16,10 @@ Car.hasOne(ParkingSpot, {
   onDelete: "CASCADE",
 });
 ParkingSpot.belongsTo(Car, { foreignKey: { name: "carId", allowNull: false } });
+ParkingReminderDelivery.belongsTo(Car, {
+  foreignKey: { name: "carId", allowNull: false },
+  onDelete: "CASCADE",
+});
 ParkingSign.hasMany(ParkingSpot, {
   foreignKey: { name: "parkingSignId", allowNull: true },
 });
@@ -123,9 +128,16 @@ async function syncDatabase() {
     if (!columns.note) {
       await queryInterface.addColumn(parkingSpotTableName, "note", { type: ParkingSpot.rawAttributes.note.type });
     }
+    if (!columns.reminderEnabled) {
+      await queryInterface.addColumn(parkingSpotTableName, "reminderEnabled", {
+        type: ParkingSpot.rawAttributes.reminderEnabled.type,
+        allowNull: false,
+        defaultValue: false,
+      });
+    }
   }
 
   await db.sync();
 }
 
-module.exports = { db, User, Car, ParkingSign, ParkingSpot, syncDatabase };
+module.exports = { db, User, Car, ParkingSign, ParkingSpot, ParkingReminderDelivery, syncDatabase };

@@ -7,6 +7,8 @@ const { randomUUID } = require("node:crypto");
 const { Op } = require("sequelize");
 const { db, User, Car, ParkingSign, ParkingSpot } = require("../models");
 const { getRestrictionType } = require("../parking-sign-classification");
+const { getReminderDeadline } = require("../parking-reminder-rules");
+const { emailRemindersConfigured } = require("../parking-reminder-email");
 
 const router = express.Router();
 const nyLongIsland = "+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +datum=NAD83 +units=us-ft +no_defs";
@@ -176,12 +178,13 @@ async function getOrCreateUser(clerkUserId, transaction) {
   return user;
 }
 
-async function serializeSignGroup(sign) {
-  const group = await ParkingSign.findAll({
-    where: { signX: sign.signX, signY: sign.signY },
+async function serializeSignGroup(sign, transaction) {
+  const matching = await ParkingSign.findAll({
+    where: { signX: sign.signX, signY: sign.signY, sideOfStreet: sign.sideOfStreet },
     order: [["sourceId", "ASC"]],
+    transaction,
   });
-  const first = group[0] || sign;
+  const group = matching.length ? matching : [sign];
   const signs = group
     .filter(record => record.description || record.signCode)
     .map(record => ({
@@ -190,13 +193,14 @@ async function serializeSignGroup(sign) {
       description: record.description,
     }));
   return {
-    id: first.id,
-    street: getStreetLabel(first) || "Nearby street sign",
-    sideOfStreet: first.sideOfStreet,
-    latitude: first.latitude,
-    longitude: first.longitude,
+    id: sign.id,
+    street: getStreetLabel(sign) || "Nearby street sign",
+    sideOfStreet: sign.sideOfStreet,
+    latitude: sign.latitude,
+    longitude: sign.longitude,
     type: getRestrictionType(signs),
     signs,
+    reminder: { ...getReminderDeadline(sign, group), emailAvailable: emailRemindersConfigured() },
   };
 }
 
@@ -224,6 +228,7 @@ async function getCurrentParkingState(user) {
           carId: spot.carId,
           parkedAt: spot.parkedAt.toISOString(),
           note: spot.note,
+          reminderEnabled: spot.reminderEnabled,
           location: { latitude: spot.latitude, longitude: spot.longitude },
           sign: spot.sign ? await serializeSignGroup(spot.sign) : null,
         });
@@ -468,17 +473,34 @@ router.delete("/cars/:carId/parking/:spotId", async (req, res) => {
 });
 
 router.patch("/cars/:carId/parking/:spotId", async (req, res) => {
-  if (!Object.hasOwn(req.body || {}, "note")) {
-    throw new ApiError(400, "Provide a note or null to remove it.");
+  const body = req.body || {};
+  const update = {};
+  if (Object.hasOwn(body, "note")) {
+    update.note = normalizeParkingNote(body.note);
   }
-  const note = normalizeParkingNote(req.body.note);
+  if (Object.hasOwn(body, "reminderEnabled")) {
+    if (typeof body.reminderEnabled !== "boolean") {
+      throw new ApiError(400, "Choose whether to enable the reminder.");
+    }
+    update.reminderEnabled = body.reminderEnabled;
+  }
+  if (!Object.keys(update).length) {
+    throw new ApiError(400, "Provide a parking note or reminder preference.");
+  }
   await withCurrentParkingSpot(req, async (spot, carId, transaction) => {
     if (!spot) {
       throw new ApiError(404, "Parking spot not found.");
     }
-    await spot.update({ note }, { transaction });
+    if (update.reminderEnabled) {
+      const sign = spot.parkingSignId ? await ParkingSign.findByPk(spot.parkingSignId, { transaction }) : null;
+      const details = sign ? await serializeSignGroup(sign, transaction) : null;
+      if (!details?.reminder.emailAvailable || details.reminder.status === "unavailable") {
+        throw new ApiError(400, "Reminder unavailable for this sign.");
+      }
+    }
+    await spot.update(update, { transaction });
   });
-  res.status(200).json({ note });
+  res.status(200).json(update);
 });
 
 router.put("/parking-state/current", async (req, res) => {
@@ -488,13 +510,16 @@ router.put("/parking-state/current", async (req, res) => {
   const longitude = requireNumber(body.location?.longitude, "longitude", -180, 180);
   const signId = body.signId ?? null;
   const note = normalizeParkingNote(body.note);
+  if (Object.hasOwn(body, "reminderEnabled") && typeof body.reminderEnabled !== "boolean") {
+    throw new ApiError(400, "Choose whether to enable the reminder.");
+  }
   if (signId !== null) {
     requireUuid(signId, "signId");
   }
 
   const user = await getOrCreateUser(req.clerkUserId);
   // Serialize spot saves and clears for this car on the same row lock.
-  const spot = await db.transaction(async transaction => {
+  const { spot, reminder } = await db.transaction(async transaction => {
     const car = await Car.findOne({ where: { id: carId, userId: user.id }, lock: true, transaction });
     if (!car) {
       throw new ApiError(404, "Car not found.");
@@ -505,22 +530,29 @@ router.put("/parking-state/current", async (req, res) => {
     if (signId && !sign) {
       throw new ApiError(404, "Parking sign not found. Search for nearby signs again.");
     }
+    const reminder = sign ? (await serializeSignGroup(sign, transaction)).reminder : null;
+    const reminderEnabled = Boolean(body.reminderEnabled && reminder?.emailAvailable && reminder.status !== "unavailable");
 
     await ParkingSpot.destroy({
       where: { carId },
       transaction,
     });
-    return ParkingSpot.create({
+    const spot = await ParkingSpot.create({
       carId,
       latitude,
       longitude,
       parkedAt: new Date(),
       parkingSignId: sign ? sign.id : null,
       note,
+      reminderEnabled,
     }, { transaction });
+    return { spot, reminder };
   });
 
-  res.status(200).json({ status: "saved", id: spot.id, parkedAt: spot.parkedAt.toISOString(), note: spot.note });
+  res.status(200).json({
+    status: "saved", id: spot.id, parkedAt: spot.parkedAt.toISOString(),
+    note: spot.note, reminderEnabled: spot.reminderEnabled, reminder,
+  });
 });
 
 router.get("/parking-signs/nearby", async (req, res) => {

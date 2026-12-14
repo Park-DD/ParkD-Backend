@@ -23,6 +23,11 @@ const ParkingSpot = db.define("ParkingSpot", {
     type: DataTypes.STRING(240),
     allowNull: true,
   },
+  reminderEnabled: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
 });
 
 module.exports = ParkingSpot;

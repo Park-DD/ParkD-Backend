@@ -6,6 +6,8 @@ const { fromGeojsonVt } = require("vt-pbf");
 const { Op } = require("sequelize");
 const { ParkingSign } = require("../models");
 const { getRestrictionType } = require("../parking-sign-classification");
+const { getReminderDeadline } = require("../parking-reminder-rules");
+const { emailRemindersConfigured } = require("../parking-reminder-email");
 
 const router = express.Router();
 const geojsonvt = geojsonvtModule.default || geojsonvtModule;
@@ -219,29 +221,31 @@ router.get("/api/parking-signs/:signId", async (req, res, next) => {
       sourceId: { [Op.like]: "csv:%" },
       signX: sign.signX,
       signY: sign.signY,
+      sideOfStreet: sign.sideOfStreet,
     },
     order: [["sourceId", "ASC"]],
   });
-  const first = group[0] || sign;
-  const signs = group
+  const matching = group.length ? group : [sign];
+  const signs = matching
     .filter(record => record.description || record.signCode)
     .map(record => ({
       id: record.sourceId,
       code: record.signCode,
       description: record.description,
     }));
-  const intersection = [first.fromStreet, first.toStreet].filter(Boolean).join(" & ");
+  const intersection = [sign.fromStreet, sign.toStreet].filter(Boolean).join(" & ");
   res
     .set("Cache-Control", "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400")
     .status(200)
     .json({
-      id: first.id,
-      street: [first.street, intersection].filter(Boolean).join(" near ") || "Nearby street sign",
-      sideOfStreet: first.sideOfStreet,
-      latitude: first.latitude,
-      longitude: first.longitude,
+      id: sign.id,
+      street: [sign.street, intersection].filter(Boolean).join(" near ") || "Nearby street sign",
+      sideOfStreet: sign.sideOfStreet,
+      latitude: sign.latitude,
+      longitude: sign.longitude,
       type: getRestrictionType(signs),
       signs,
+      reminder: { ...getReminderDeadline(sign, matching), emailAvailable: emailRemindersConfigured() },
     });
 });
 

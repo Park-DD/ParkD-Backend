@@ -73,6 +73,12 @@ The importer streams the CSV, imports current records with valid coordinates, co
 
 The former `seed` command was removed because it force-dropped and recreated every table. Use a disposable test database for development experiments; never run destructive synchronization against production data.
 
+## Street-cleaning reminders
+
+Set `RESEND_API_KEY` and `PARKING_REMINDER_FROM` to a verified Resend sender. Start the API once to create the reminder tables, then schedule `npm run reminders:run` every minute from this directory. The worker uses New York time and starts checking at 7 p.m. local time, including during daylight saving time. It revisits active spots until midnight so cars parked later and transient delivery failures are picked up on a subsequent pass. The save response evaluates tomorrow's restriction immediately. Email goes only to the verified primary Clerk address for a car that opted in, with one email per car and deadline. Clearing or replacing a spot removes it from future checks.
+
+The reminder parser supports simple NYC alternate-side street-cleaning schedules with explicit weekdays and single same-day time windows. It uses the linked side of the street and skips the scheduled [NYC DOT suspensions](https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml) for 2026 and 2027. Set `NYC_ASP_EXTRA_SUSPENSIONS` to comma-separated New York dates to suppress additional weather or emergency suspensions. This setting must be maintained from NYC311 updates. The feature cannot determine whether a user may lawfully park under every posted rule.
+
 ## Data model
 
 - A `User` has many `Car` records. The Clerk user ID is stored as `clerkUserId`.
@@ -89,7 +95,7 @@ User-specific `/api` endpoints require a valid Clerk bearer token. Public NYC si
 - `PATCH /api/cars/:carId` updates an owned car's name, make, model, color, and optional photo using the same multipart fields as `POST /api/cars`.
 - `DELETE /api/cars/:carId` deletes an owned car, its current parking spot, and its uploaded photo.
 - `DELETE /api/cars/:carId/parking/:spotId` clears the current spot for an owned car. It returns `204` if no spot remains and `409` if the car has a newer spot.
-- `PATCH /api/cars/:carId/parking/:spotId` updates the current spot's optional `note` (up to 240 characters). Use `null` to remove it.
+- `PATCH /api/cars/:carId/parking/:spotId` updates the current spot's optional `note` (up to 240 characters) or `reminderEnabled` preference. Use `null` to remove the note.
 - `GET /api/cars/:carId/image` returns an owned car's uploaded photo and requires authentication.
 
 Car photos are currently stored on the backend filesystem in `uploads/car-images`; back up that directory with the database. Move the image storage adapter to cloud object storage before deploying to hosts with ephemeral filesystems.
