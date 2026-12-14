@@ -64,6 +64,7 @@ User-specific `/api` endpoints require a valid Clerk bearer token. Public NYC si
 - `GET /api/parking-state` returns a user's cars, selected car, and current parking.
 - `POST /api/cars` creates a car and selects it. Send `name`, `make`, `model`, and `color` as multipart form fields and an optional `image` file (JPEG, PNG, WebP, HEIC, HEIF, AVIF, or GIF; maximum 5 MB). Name defaults to the make and model.
 - `PATCH /api/cars/:carId` updates an owned car's name, make, model, color, and optional photo using the same multipart fields as `POST /api/cars`.
+- `DELETE /api/cars/:carId` deletes an owned car, its current parking spot, and its uploaded photo.
 - `GET /api/cars/:carId/image` returns an owned car's uploaded photo and requires authentication.
 
 Car photos are currently stored on the backend filesystem in `uploads/car-images`; back up that directory with the database. Move the image storage adapter to cloud object storage before deploying to hosts with ephemeral filesystems.

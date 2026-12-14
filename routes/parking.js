@@ -357,6 +357,38 @@ router.patch("/cars/:carId", parseCarImage, async (req, res) => {
   });
 });
 
+router.delete("/cars/:carId", async (req, res) => {
+  const carId = requireUuid(req.params.carId, "carId");
+  const user = await getOrCreateUser(req.clerkUserId);
+  let imageKey = null;
+
+  await db.transaction(async transaction => {
+    const car = await Car.findOne({
+      where: { id: carId, userId: user.id },
+      transaction,
+    });
+    if (!car) {
+      throw new ApiError(404, "Car not found.");
+    }
+
+    imageKey = car.imageKey;
+    await car.destroy({ transaction });
+    if (user.selectedCarId === car.id) {
+      await user.update({ selectedCarId: null }, { transaction });
+    }
+  });
+
+  if (imageKey) {
+    await fs.promises.unlink(path.join(carImageDirectory, imageKey)).catch(error => {
+      if (error.code !== "ENOENT") {
+        console.error("Could not remove a deleted car photo.");
+      }
+    });
+  }
+
+  res.status(204).end();
+});
+
 router.get("/cars/:carId/image", async (req, res, next) => {
   const carId = requireUuid(req.params.carId, "carId");
   const user = await getOrCreateUser(req.clerkUserId);
