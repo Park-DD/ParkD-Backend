@@ -1,0 +1,63 @@
+{
+  "country": "US",
+  "region": "NY",
+  "city": "NYC",
+  "dataset": "nfid-uabd",
+  "timezone": "America/New_York",
+  "delimiter": ",",
+  "decimal": ".",
+  "crs": "+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +datum=NAD83 +units=us-ft +no_defs",
+  "bounds": [
+    -74.26,
+    40.49,
+    -73.69,
+    40.93
+  ],
+  "columns": {
+    "source_id": "order_number",
+    "street": "on_street",
+    "from_street": "from_street",
+    "to_street": "to_street",
+    "side": "side_of_street",
+    "arrow": "arrow_direction",
+    "facing": "facing_direction",
+    "x": "sign_x_coord",
+    "y": "sign_y_coord",
+    "sign_code": "sign_code",
+    "description": "sign_description",
+    "notes": "sign_notes"
+  },
+  "filters": {
+    "record_type": [
+      "Current"
+    ]
+  },
+  "categories": {},
+  "headers": [
+    "order_number",
+    "record_type",
+    "order_type",
+    "borough",
+    "on_street",
+    "on_street_suffix",
+    "from_street",
+    "from_street_suffix",
+    "to_street",
+    "to_street_suffix",
+    "side_of_street",
+    "order_completed_on_date",
+    "sign_code",
+    "sign_description",
+    "sign_size",
+    "sign_design_voided_on_date",
+    "sign_location",
+    "distance_from_intersection",
+    "arrow_direction",
+    "facing_direction",
+    "sheeting_type",
+    "support",
+    "sign_notes",
+    "sign_x_coord",
+    "sign_y_coord"
+  ]
+}

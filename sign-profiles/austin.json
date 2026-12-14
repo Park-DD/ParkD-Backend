@@ -1,0 +1,55 @@
+{
+  "country": "US",
+  "region": "TX",
+  "city": "Austin",
+  "dataset": "ggnk-3ykn",
+  "timezone": "America/Chicago",
+  "delimiter": ",",
+  "decimal": ".",
+  "crs": "EPSG:4326",
+  "bounds": [
+    -98.2,
+    29.9,
+    -97.2,
+    30.8
+  ],
+  "columns": {
+    "source_id": "sign_asset_id",
+    "sign_code": "mutcd_code",
+    "description": "sign_message",
+    "facing": "direction_facing",
+    "x": "longitude",
+    "y": "latitude"
+  },
+  "filters": {
+    "asset_removal_date": [
+      ""
+    ]
+  },
+  "categories": {},
+  "reviewOnly": true,
+  "headers": [
+    "sign_asset_id",
+    "asset_location_id",
+    "mutcd_code",
+    "sign_message",
+    "asset_name",
+    "asset_size",
+    "asset_category",
+    "asset_sub_category",
+    "direction_facing",
+    "sign_mount",
+    "asset_condition",
+    "asset_status",
+    "asset_installation_date",
+    "asset_removal_date",
+    "data_collection_date",
+    "qc_status",
+    "qc_type",
+    "created_date",
+    "modified_date",
+    "latitude",
+    "longitude",
+    "location"
+  ]
+}
