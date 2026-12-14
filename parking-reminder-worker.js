@@ -63,16 +63,42 @@ async function runParkingReminders(now = new Date(), { getAddress = verifiedAddr
   return result;
 }
 
+async function reportParkingReminders() {
+  const { sent, failed } = await runParkingReminders();
+  if (sent || failed) console.info(`[ParkD reminders] ${sent} sent, ${failed} failed.`);
+  return failed;
+}
+
+function startParkingReminderWorker() {
+  if (!emailRemindersConfigured() || process.env.PARKING_REMINDER_EXTERNAL_WORKER === "1") {
+    return () => {};
+  }
+  let running = false;
+  async function tick() {
+    if (running) return;
+    running = true;
+    try {
+      await reportParkingReminders();
+    } catch {
+      console.error("[ParkD reminders] Worker pass failed.");
+    } finally {
+      running = false;
+    }
+  }
+  const interval = setInterval(tick, 60_000);
+  interval.unref();
+  void tick();
+  return () => clearInterval(interval);
+}
+
 if (require.main === module) {
   (async () => {
     if (!emailRemindersConfigured()) throw new Error("Email reminders are not configured.");
-    const { sent, failed } = await runParkingReminders();
-    if (sent || failed) console.info(`[ParkD reminders] ${sent} sent, ${failed} failed.`);
-    if (failed) process.exitCode = 1;
+    if (await reportParkingReminders()) process.exitCode = 1;
   })().catch(() => {
     console.error("[ParkD reminders] Worker failed. Check the database and reminder email configuration.");
     process.exitCode = 1;
   }).finally(() => db.close());
 }
 
-module.exports = { runParkingReminders };
+module.exports = { runParkingReminders, startParkingReminderWorker };

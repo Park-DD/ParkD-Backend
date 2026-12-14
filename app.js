@@ -26,6 +26,7 @@ async function start() {
   const parkingRouter = require("./routes/parking");
   const { router: parkingSignTilesRouter } = require("./routes/parkingSignTiles");
   const { syncDatabase } = require("./models");
+  const { startParkingReminderWorker } = require("./parking-reminder-worker");
 
   // Clerk runs globally, while public sign tiles are mounted before user-authenticated API routes.
   app.use(clerkMiddleware());
@@ -67,6 +68,7 @@ async function start() {
   const server = app.listen(port, "0.0.0.0");
   server.once("listening", () => {
     console.log(`[API] Listening on port ${port}.`);
+    server.once("close", startParkingReminderWorker());
   });
   server.once("error", () => {
     console.error(`[API] Could not listen on port ${port}.`);
