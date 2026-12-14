@@ -20,7 +20,6 @@ test("deletes only an owned car and clears it as the selected car", async () => 
   };
   const car = {
     id: carId,
-    imageKey: null,
     destroyCalled: false,
     async destroy() {
       car.destroyCalled = true;
