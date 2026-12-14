@@ -4,6 +4,7 @@ const Car = require("./Car");
 const ParkingSign = require("./ParkingSign");
 const ParkingSpot = require("./ParkingSpot");
 const ParkingReminderDelivery = require("./ParkingReminderDelivery");
+const reconcileClerkUsers = require("./reconcile-clerk-users");
 
 // Users own cars; each car has one current spot, and a spot may optionally reference a sign.
 User.hasMany(Car, {
@@ -35,19 +36,8 @@ async function syncDatabase() {
 
   // Apply small compatibility changes before Sequelize syncs the current model definitions.
   if (tables.includes(tableName)) {
+    await db.transaction(transaction => reconcileClerkUsers(transaction, { carsExist: tables.includes(Car.getTableName()) }));
     const columns = await queryInterface.describeTable(tableName);
-    if (!columns.clerkUserId) {
-      await queryInterface.addColumn(tableName, "clerkUserId", {
-        type: User.rawAttributes.clerkUserId.type,
-        allowNull: true,
-      });
-    }
-    if (!columns.selectedCarId) {
-      await queryInterface.addColumn(tableName, "selectedCarId", {
-        type: User.rawAttributes.selectedCarId.type,
-        allowNull: true,
-      });
-    }
 
     for (const columnName of ["name", "email", "password"]) {
       if (columns[columnName] && !columns[columnName].allowNull) {
