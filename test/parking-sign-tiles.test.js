@@ -1,6 +1,7 @@
 process.env.DATABASE_URL ||= "postgres://test:test@localhost:5432/test";
 
 const assert = require("node:assert/strict");
+const request = require("../test-support/http-request");
 const express = require("express");
 const test = require("node:test");
 const geojsonvtModule = require("geojson-vt");
@@ -118,45 +119,32 @@ test("serves public vector tiles with cache validators and public sign details",
   ParkingSign.findByPk = async () => row;
   const app = express();
   app.use(router);
-  const server = app.listen(0);
-
   try {
-    await new Promise(resolve => server.once("listening", resolve));
-    const { port } = server.address();
-    const outsideResponse = await fetch(
-      `http://127.0.0.1:${port}/api/parking-signs/tiles/16/0/0.pbf`,
-    );
+    const outsideResponse = await request(app, "/api/parking-signs/tiles/16/0/0.pbf");
     assert.equal(outsideResponse.status, 200);
     assert.ok((await outsideResponse.arrayBuffer()).byteLength > 0);
     assert.equal(queryCount, 0);
 
     const [x, y] = getTileCoordinates(row.longitude, row.latitude, 16);
-    const tileUrl = `http://127.0.0.1:${port}/api/parking-signs/tiles/16/${x}/${y}.pbf`;
-    const tileResponse = await fetch(tileUrl);
+    const tileUrl = `/api/parking-signs/tiles/16/${x}/${y}.pbf`;
+    const tileResponse = await request(app, tileUrl);
     assert.equal(tileResponse.status, 200);
     assert.match(tileResponse.headers.get("content-type"), /application\/vnd\.mapbox-vector-tile/);
     assert.match(tileResponse.headers.get("cache-control"), /public/);
     const etag = tileResponse.headers.get("etag");
     assert.ok(etag);
     assert.equal(queryCount, 1);
-    const cachedResponse = await fetch(tileUrl, { headers: { "If-None-Match": etag } });
+    const cachedResponse = await request(app, tileUrl, { headers: { "If-None-Match": etag } });
     assert.equal(cachedResponse.status, 304);
     assert.equal(queryCount, 1);
 
-    const detailsResponse = await fetch(
-      `http://127.0.0.1:${port}/api/parking-signs/${row.id}`,
-    );
+    const detailsResponse = await request(app, `/api/parking-signs/${row.id}`);
     assert.equal(detailsResponse.status, 200);
     assert.equal((await detailsResponse.json()).signs[0].description, row.description);
-    const invalidTileResponse = await fetch(
-      `http://127.0.0.1:${port}/api/parking-signs/tiles/15/${x}/${y}.pbf`,
-    );
+    const invalidTileResponse = await request(app, `/api/parking-signs/tiles/15/${x}/${y}.pbf`);
     assert.equal(invalidTileResponse.status, 400);
   } finally {
     ParkingSign.findAll = originalFindAll;
     ParkingSign.findByPk = originalFindByPk;
-    await new Promise((resolve, reject) => {
-      server.close(error => error ? reject(error) : resolve());
-    });
   }
 });

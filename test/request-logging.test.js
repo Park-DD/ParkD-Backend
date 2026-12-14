@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const request = require("../test-support/http-request");
 const { EventEmitter } = require("node:events");
 const test = require("node:test");
 const app = require("../app");
@@ -67,16 +68,12 @@ test("logs the response status for successful requests", async () => {
   const originalLog = console.log;
   const logLines = [];
   console.log = line => logLines.push(line);
-  const server = app.listen(0);
-
   try {
-    await new Promise(resolve => server.once("listening", resolve));
-    const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    const response200 = await fetch(
-      `${baseUrl}/test-request-logging-200/40.7128/-74.0060?token=sensitive-query-value`,
+    const response200 = await request(
+      app, "/test-request-logging-200/40.7128/-74.0060?token=sensitive-query-value",
       { headers: { authorization: "Bearer sensitive-header-value" } },
     );
-    const response204 = await fetch(`${baseUrl}/test-request-logging-204`, { method: "DELETE" });
+    const response204 = await request(app, "/test-request-logging-204", { method: "DELETE" });
 
     assert.equal(response200.status, 200);
     assert.equal(response204.status, 204);
@@ -86,8 +83,5 @@ test("logs the response status for successful requests", async () => {
     assert.doesNotMatch(logLines.join("\n"), /40\.7128|-74\.0060|sensitive-/);
   } finally {
     console.log = originalLog;
-    await new Promise((resolve, reject) => {
-      server.close(error => error ? reject(error) : resolve());
-    });
   }
 });

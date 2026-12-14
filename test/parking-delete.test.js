@@ -3,6 +3,7 @@ const express = require("express");
 const test = require("node:test");
 const { db, User, Car } = require("../models");
 const router = require("../routes/parking");
+const request = require("../test-support/http-request");
 
 const carId = "00000000-0000-4000-8000-000000000001";
 
@@ -45,12 +46,9 @@ test("deletes only an owned car and clears it as the selected car", async () => 
   app.use((error, req, res, next) => {
     res.status(error.status || 500).json({ error: error.message });
   });
-  const server = app.listen(0);
-
   try {
-    await new Promise(resolve => server.once("listening", resolve));
-    const url = `http://127.0.0.1:${server.address().port}/cars/${carId}`;
-    const response = await fetch(url, { method: "DELETE" });
+    const url = `/cars/${carId}`;
+    const response = await request(app, url, { method: "DELETE" });
 
     assert.equal(response.status, 204);
     assert.equal(car.destroyCalled, true);
@@ -59,14 +57,11 @@ test("deletes only an owned car and clears it as the selected car", async () => 
     assert.equal(queryOptions.transaction, transaction);
 
     shouldFindCar = false;
-    const notOwnedResponse = await fetch(url, { method: "DELETE" });
+    const notOwnedResponse = await request(app, url, { method: "DELETE" });
     assert.equal(notOwnedResponse.status, 404);
   } finally {
     User.findOrCreate = originalFindOrCreate;
     Car.findOne = originalFindOne;
     db.transaction = originalTransaction;
-    await new Promise((resolve, reject) => {
-      server.close(error => error ? reject(error) : resolve());
-    });
   }
 });
