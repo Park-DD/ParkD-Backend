@@ -26,14 +26,6 @@ const Car = db.define("Car", {
     type: DataTypes.STRING,
     allowNull: true,
   },
-  imageKey: {
-    type: DataTypes.STRING(255),
-    allowNull: true,
-  },
-  imageMimeType: {
-    type: DataTypes.STRING(100),
-    allowNull: true,
-  },
 });
 
 module.exports = Car;

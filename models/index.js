@@ -1,3 +1,4 @@
+const { ensureCarNicknames } = require("./car-nicknames");
 const db = require("../db");
 const User = require("./User");
 const Car = require("./Car");
@@ -55,18 +56,6 @@ async function syncDatabase() {
     if (!columns.name) {
       await queryInterface.addColumn(carTableName, "name", {
         type: Car.rawAttributes.name.type,
-        allowNull: true,
-      });
-    }
-    if (!columns.imageKey) {
-      await queryInterface.addColumn(carTableName, "imageKey", {
-        type: Car.rawAttributes.imageKey.type,
-        allowNull: true,
-      });
-    }
-    if (!columns.imageMimeType) {
-      await queryInterface.addColumn(carTableName, "imageMimeType", {
-        type: Car.rawAttributes.imageMimeType.type,
         allowNull: true,
       });
     }
@@ -128,6 +117,7 @@ async function syncDatabase() {
   }
 
   await db.sync();
+  await ensureCarNicknames();
 }
 
 module.exports = { db, User, Car, ParkingSign, ParkingSpot, ParkingReminderDelivery, syncDatabase };
