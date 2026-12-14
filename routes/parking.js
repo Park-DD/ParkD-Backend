@@ -47,6 +47,16 @@ function requireUuid(value, name) {
   return value;
 }
 
+function normalizeParkingNote(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string" || value.trim().length > 240) {
+    throw new ApiError(400, "Keep the parking note to 240 characters.");
+  }
+  return value.trim() || null;
+}
+
 const uploadCarImage = multer({
   storage: multer.diskStorage({
     destination: (req, file, callback) => {
@@ -213,6 +223,7 @@ async function getCurrentParkingState(user) {
           id: spot.id,
           carId: spot.carId,
           parkedAt: spot.parkedAt.toISOString(),
+          note: spot.note,
           location: { latitude: spot.latitude, longitude: spot.longitude },
           sign: spot.sign ? await serializeSignGroup(spot.sign) : null,
         });
@@ -427,29 +438,47 @@ router.patch("/parking-state/selected-car", async (req, res) => {
   res.status(200).json({ selectedCarId: carId });
 });
 
-router.delete("/cars/:carId/parking/:spotId", async (req, res) => {
+async function withCurrentParkingSpot(req, change) {
   const carId = requireUuid(req.params.carId, "carId");
   const spotId = requireUuid(req.params.spotId, "spotId");
   const user = await getOrCreateUser(req.clerkUserId);
 
-  await db.transaction(async transaction => {
+  return db.transaction(async transaction => {
     const car = await Car.findOne({ where: { id: carId, userId: user.id }, lock: true, transaction });
     if (!car) {
       throw new ApiError(404, "Car not found.");
     }
 
     const currentSpot = await ParkingSpot.findOne({ where: { carId }, order: newestParkingFirst, transaction });
-    if (!currentSpot) {
-      return;
+    if (currentSpot && currentSpot.id !== spotId.toLowerCase()) {
+      throw new ApiError(409, "This car has a newer parking spot. Check the current pin and try again.");
     }
-    if (currentSpot.id !== spotId.toLowerCase()) {
-      throw new ApiError(409, "This car has a newer parking spot. Check the current pin before clearing it.");
-    }
+    return change(currentSpot, car.id, transaction);
+  });
+}
 
+router.delete("/cars/:carId/parking/:spotId", async (req, res) => {
+  await withCurrentParkingSpot(req, async (spot, carId, transaction) => {
     // Clear legacy duplicate rows too so an older pin cannot reappear after a move.
-    await ParkingSpot.destroy({ where: { carId }, transaction });
+    if (spot) {
+      await ParkingSpot.destroy({ where: { carId }, transaction });
+    }
   });
   res.status(204).end();
+});
+
+router.patch("/cars/:carId/parking/:spotId", async (req, res) => {
+  if (!Object.hasOwn(req.body || {}, "note")) {
+    throw new ApiError(400, "Provide a note or null to remove it.");
+  }
+  const note = normalizeParkingNote(req.body.note);
+  await withCurrentParkingSpot(req, async (spot, carId, transaction) => {
+    if (!spot) {
+      throw new ApiError(404, "Parking spot not found.");
+    }
+    await spot.update({ note }, { transaction });
+  });
+  res.status(200).json({ note });
 });
 
 router.put("/parking-state/current", async (req, res) => {
@@ -458,6 +487,7 @@ router.put("/parking-state/current", async (req, res) => {
   const latitude = requireNumber(body.location?.latitude, "latitude", -90, 90);
   const longitude = requireNumber(body.location?.longitude, "longitude", -180, 180);
   const signId = body.signId ?? null;
+  const note = normalizeParkingNote(body.note);
   if (signId !== null) {
     requireUuid(signId, "signId");
   }
@@ -486,10 +516,11 @@ router.put("/parking-state/current", async (req, res) => {
       longitude,
       parkedAt: new Date(),
       parkingSignId: sign ? sign.id : null,
+      note,
     }, { transaction });
   });
 
-  res.status(200).json({ status: "saved", id: spot.id, parkedAt: spot.parkedAt.toISOString() });
+  res.status(200).json({ status: "saved", id: spot.id, parkedAt: spot.parkedAt.toISOString(), note: spot.note });
 });
 
 router.get("/parking-signs/nearby", async (req, res) => {

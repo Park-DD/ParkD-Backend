@@ -19,6 +19,10 @@ const ParkingSpot = db.define("ParkingSpot", {
     type: DataTypes.DATE,
     allowNull: false,
   },
+  note: {
+    type: DataTypes.STRING(240),
+    allowNull: true,
+  },
 });
 
 module.exports = ParkingSpot;

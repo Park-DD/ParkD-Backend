@@ -117,6 +117,14 @@ async function syncDatabase() {
     }
   }
 
+  const parkingSpotTableName = ParkingSpot.getTableName();
+  if (tables.includes(parkingSpotTableName)) {
+    const columns = await queryInterface.describeTable(parkingSpotTableName);
+    if (!columns.note) {
+      await queryInterface.addColumn(parkingSpotTableName, "note", { type: ParkingSpot.rawAttributes.note.type });
+    }
+  }
+
   await db.sync();
 }
 

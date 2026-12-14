@@ -89,6 +89,7 @@ User-specific `/api` endpoints require a valid Clerk bearer token. Public NYC si
 - `PATCH /api/cars/:carId` updates an owned car's name, make, model, color, and optional photo using the same multipart fields as `POST /api/cars`.
 - `DELETE /api/cars/:carId` deletes an owned car, its current parking spot, and its uploaded photo.
 - `DELETE /api/cars/:carId/parking/:spotId` clears the current spot for an owned car. It returns `204` if no spot remains and `409` if the car has a newer spot.
+- `PATCH /api/cars/:carId/parking/:spotId` updates the current spot's optional `note` (up to 240 characters). Use `null` to remove it.
 - `GET /api/cars/:carId/image` returns an owned car's uploaded photo and requires authentication.
 
 Car photos are currently stored on the backend filesystem in `uploads/car-images`; back up that directory with the database. Move the image storage adapter to cloud object storage before deploying to hosts with ephemeral filesystems.

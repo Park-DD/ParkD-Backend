@@ -13,7 +13,6 @@ const oldSpotId = "00000000-0000-4000-8000-000000000003";
 const newestSpotId = "00000000-0000-4000-8000-000000000004";
 
 const app = express();
-app.use(express.json());
 app.use((req, res, next) => {
   req.clerkUserId = "test-user";
   next();
@@ -23,10 +22,11 @@ app.use((error, req, res, next) => {
   res.status(error.status || 500).json({ error: error.message });
 });
 
-async function request(method, url) {
+async function request(method, url, body) {
   const socket = new PassThrough();
   const req = new IncomingMessage(socket);
   Object.assign(req, { url, method, httpVersionMajor: 1 });
+  req.body = body;
   const res = new ServerResponse(req);
   res.assignSocket(socket);
   const done = once(res, "finish");
@@ -64,4 +64,27 @@ test("clears only the named car's current spot, protects newer spots, and permit
   assert.equal(destroy.mock.callCount(), 1);
   assert.deepEqual(spots.get(otherCarId), [{ id: oldSpotId }]);
   assert.equal(user.selectedCarId, carId);
+});
+
+test("trims, removes and validates notes on the current spot", async ({ mock }) => {
+  const transaction = {};
+  const noteUpdates = [];
+  const spot = {
+    id: newestSpotId,
+    async update(values, options) {
+      assert.deepEqual(options, { transaction });
+      noteUpdates.push(values.note);
+    },
+  };
+  mock.method(User, "findOrCreate", async () => [{ id: "owner" }]);
+  mock.method(db, "transaction", callback => callback(transaction));
+  mock.method(Car, "findOne", async () => ({ id: carId }));
+  mock.method(ParkingSpot, "findOne", async () => spot);
+  const url = `/cars/${carId}/parking/${newestSpotId}`;
+  assert.equal(await request("PATCH", url, { note: "  Level 3  " }), 200);
+  assert.equal(await request("PATCH", url, { note: null }), 200);
+  assert.equal(await request("PATCH", url, { note: "x".repeat(241) }), 400);
+  assert.equal(await request("PATCH", url, {}), 400);
+  assert.equal(await request("PATCH", `/cars/${carId}/parking/${oldSpotId}`, { note: "Old" }), 409);
+  assert.deepEqual(noteUpdates, ["Level 3", null]);
 });
