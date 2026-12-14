@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const express = require('express');
+const router = require('../routes/adminImports');
+const request = require('../test-support/http-request');
+const nyc = require('../sign-profiles/nyc.json');
+
+function setup(t) {
+  const app = express();
+  const mappingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mapping-'));
+  t.after(() => fs.rmSync(mappingDir, {recursive:true, force:true}));
+  const writes = [];
+  app.use(express.json());
+  app.use((req, res, next) => { req.clerkUserId = req.headers.owner; next(); });
+  app.use(router({
+    mappingDir,
+    getUser: async id => ({publicMetadata:{role: id === 'ordinary' ? 'member' : 'admin'}}),
+    models: {
+      db: {transaction: fn => fn('transaction')},
+      ParkingSign: {bulkCreate: async (rows, options) => {
+        assert.equal(options.transaction, 'transaction');
+        writes.push(...rows);
+      }},
+    },
+  }));
+  const call = (url, body, owner = 'admin', method = body ? 'POST' : 'GET') =>
+    request(app, url, {method, headers: owner ? {owner} : {}, body: body ?? undefined});
+  async function upload(rawBody) {
+    const response = await request(app, '/', {method:'POST', headers:{owner:'admin','Content-Type':'text/csv'},rawBody});
+    assert.equal(response.status,200);
+    const job = await response.json();
+    t.after(() => call('/'+job.id, null, 'admin', 'DELETE'));
+    return job;
+  }
+  async function wait(url) {
+    for (let i=0; i<100; i++) {
+      const result = await (await call(url)).json();
+      if (!['staging','publishing'].includes(result.state)) return result;
+      await new Promise(resolve => setTimeout(resolve,10));
+    }
+    assert.fail('Job timed out');
+  }
+  return {upload,call,wait,writes};
+}
+
+test('admin check, ownership, exact NYC mapping and one-time approval',async t => {
+  const {upload,call,wait,writes} = setup(t);
+  assert.equal((await call('/',{},null)).status,401);
+  assert.equal((await call('/',{role:'admin'},'ordinary')).status,403);
+  const data = {order_number:'1',record_type:'Current',sign_code:'A',sign_x_coord:'1031236',sign_y_coord:'188870'};
+  const job = await upload(nyc.headers.join(',')+'\n'+nyc.headers.map(k=>data[k]||'').join(','));
+  const url = '/'+job.id;
+  assert.equal((await call(url,null,'another')).status,404);
+  assert.equal((await call(url+'/approve',{})).status,409);
+  assert.equal((await call(url+'/preview',{profile:{...job.profile,city:'Other'}})).status,202);
+  assert.equal((await wait(url)).live,false);
+  assert.equal((await call(url+'/approve',{})).status,409);
+  assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+  const preview = await wait(url);
+  assert.equal(preview.rows[0].sign_code,'A');
+  assert.equal(writes.length,0);
+  assert.equal((await call(url+'/approve',{},'ordinary')).status,403);
+  assert.equal((await call(url+'/approve',{})).status,202);
+  assert.equal((await wait(url)).state,'published');
+  assert.equal((await call(url+'/approve',{})).status,409);
+  assert.equal(writes.length,1);
+  assert.match(writes[0].sourceId,/^csv:1:/);
+});
+
+test('draft mapping is reusable and preview only, with exclusions',async t=>{
+  const {upload,call,wait,writes} = setup(t);
+  const csv = 'longitude,latitude,legend\n-97,30,Test\n-97,30,Test';
+  const job = await upload(csv);
+  const url = '/'+job.id;
+  assert.equal(job.profile.columns.description,'legend');
+  const profile = {...job.profile,country:'US',region:'TX',city:'Test',dataset:'example',
+    timezone:'America/Chicago',crs:'EPSG:4326',bounds:[-98,29,-96,31]};
+  assert.equal((await call(url+'/preview',{profile})).status,202);
+  const preview = await wait(url);
+  assert.equal(preview.report.excluded.exact_duplicate,1);
+  assert.equal((await call(url+'/approve',{live:true})).status,409);
+  assert.equal((await call(url+'/save',{})).status,204);
+  assert.equal((await upload(csv)).profile.city,'Test');
+  assert.equal(writes.length,0);
+});
+
+test('large previews count the full file while returning only five sample rows', async t => {
+  const {upload,call,wait} = setup(t);
+  const austin = require('../sign-profiles/austin.json');
+  const lines = Array.from({length: 500}, (_,i)=>{
+    const row = {sign_asset_id:String(i),longitude:'-97.74',latitude:'30.26',sign_message:'NO PARKING'};
+    return austin.headers.map(k=>row[k]||'').join(',');
+  });
+  const job = await upload([austin.headers.join(','),...lines].join('\n'));
+  const url = '/'+job.id;
+  assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+  const preview = await wait(url);
+  assert.equal(preview.report.staged,500);
+  assert.equal(preview.rows.length,5);
+  assert.equal(preview.live,false);
+  assert.equal((await call(url+'/approve',{})).status,409);
+});

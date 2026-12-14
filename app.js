@@ -46,7 +46,12 @@ async function start() {
     }
     req.clerkUserId = userId;
     next();
-  }, parkingRouter);
+  });
+  app.use("/api/admin/imports", require("./routes/adminImports")({
+    getUser: id => require("@clerk/express").clerkClient.users.getUser(id),
+    models: require("./models"),
+  }));
+  app.use("/api", parkingRouter);
 
   // Avoid logging exception details, which may contain request data or credentials.
   app.use((error, req, res, next) => {
