@@ -1,3 +1,4 @@
+const operations = require('./operations');
 const { ensureCarNicknames } = require("./car-nicknames");
 const db = require("../db");
 const User = require("./User");
@@ -77,6 +78,9 @@ async function syncDatabase() {
   const parkingSignTableName = ParkingSign.getTableName();
   if (tables.includes(parkingSignTableName)) {
     const columns = await queryInterface.describeTable(parkingSignTableName);
+    for (const field of ['borough', 'flag']) {
+      if (!columns[field]) await queryInterface.addColumn(parkingSignTableName, field, { type: DataTypes.STRING });
+    }
     if (!columns.sideOfStreet) {
       await queryInterface.addColumn(parkingSignTableName, "sideOfStreet", {
         type: ParkingSign.rawAttributes.sideOfStreet.type,
@@ -120,4 +124,4 @@ async function syncDatabase() {
   await ensureCarNicknames();
 }
 
-module.exports = { db, User, Car, ParkingSign, ParkingSpot, ParkingReminderDelivery, syncDatabase };
+module.exports = { ...operations, db, User, Car, ParkingSign, ParkingSpot, ParkingReminderDelivery, syncDatabase };

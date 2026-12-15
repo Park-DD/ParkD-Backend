@@ -193,7 +193,7 @@ router.get("/api/parking-signs/tiles/:z/:x/:y.pbf", async (req, res) => {
     cacheTile(key, tile);
   }
   res
-    .set("Cache-Control", "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400")
+    .set("Cache-Control", "public, max-age=60, must-revalidate")
     .set("ETag", tile.etag)
     .type("application/vnd.mapbox-vector-tile");
   const requestEtags = (req.get("If-None-Match") || "")
@@ -235,7 +235,7 @@ router.get("/api/parking-signs/:signId", async (req, res, next) => {
     }));
   const intersection = [sign.fromStreet, sign.toStreet].filter(Boolean).join(" & ");
   res
-    .set("Cache-Control", "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400")
+    .set("Cache-Control", "public, max-age=60, must-revalidate")
     .status(200)
     .json({
       id: sign.id,
@@ -250,6 +250,7 @@ router.get("/api/parking-signs/:signId", async (req, res, next) => {
 });
 
 module.exports = {
+  clearTiles: () => tileCache.clear(),
   createFeatures,
   getExpandedTileBounds,
   getProjectedBounds,

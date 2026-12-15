@@ -65,6 +65,7 @@ async function runParkingReminders(now = new Date(), { getAddress = verifiedAddr
 
 async function reportParkingReminders() {
   const { sent, failed } = await runParkingReminders();
+  if (failed) await require('./models/operations').incident('reminder.failed', 'delivery attempts', failed);
   if (sent || failed) console.info(`[ParkD reminders] ${sent} sent, ${failed} failed.`);
   return failed;
 }

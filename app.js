@@ -51,6 +51,12 @@ async function start() {
     getUser: id => require("@clerk/express").clerkClient.users.getUser(id),
     models: require("./models"),
   }));
+  const models = require('./models');
+  app.use('/api', require('./routes/operations')({ models, users: require('@clerk/express').clerkClient.users }));
+  app.get('/api/parking-state', (req, res, next) => {
+    void models.visit(req.clerkUserId).catch(() => {});
+    next();
+  });
   app.use("/api", parkingRouter);
 
   // Avoid logging exception details, which may contain request data or credentials.
@@ -63,6 +69,7 @@ async function start() {
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600
       ? error.status
       : 500;
+    if (status >= 500) void models.incident("api.error", req.method + " " + (req.route?.path || "API"));
     res.status(status).json({
       error: status < 500 ? error.message : "The request could not be completed.",
     });
