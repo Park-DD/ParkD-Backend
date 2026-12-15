@@ -17,6 +17,8 @@ function setup(t) {
   app.use((req, res, next) => { req.clerkUserId = req.headers.owner; next(); });
   app.use(router({
     mappingDir,
+    track: (models, actor, publish) => models.db.transaction(tx => publish(tx, async () => {})),
+    invalidate() {},
     getUser: async id => ({publicMetadata:{role: id === 'ordinary' ? 'member' : 'admin'}}),
     models: {
       db: {transaction: fn => fn('transaction')},

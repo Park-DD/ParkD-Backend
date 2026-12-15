@@ -30,7 +30,7 @@ async function stage(input, dir, profile = nyc, previewRows) {
         return headers;
       }
     }), async function* (records) {
-      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','source_x','source_y','legacy_source_id']);
+      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','source_x','source_y','legacy_source_id','borough']);
       for await (const r of records) {
         const row = ++report.rows + 1;
         const raw = schema.map(k => r[k]);
@@ -80,7 +80,7 @@ async function stage(input, dir, profile = nyc, previewRows) {
         }) : '';
         yield csv([...scope,profile.timezone,row,id,get('source_id').trim(),
           ...['street','from_street','to_street','side','arrow','facing'].map(k => clean(get(k))),
-          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,'unknown',...coords,legacy]);
+          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,'unknown',...coords,legacy,clean(r.borough || '')]);
       }
       if (!report.rows) throw Error('No sign records found');
     }, fs.createWriteStream(path.join(dir,'signs.csv'), {flags:'wx'}));

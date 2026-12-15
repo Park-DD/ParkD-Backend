@@ -14,6 +14,7 @@ const limit = 512 * 1024 * 1024;
 const busy = job => ['staging', 'publishing'].includes(job.state);
 
 module.exports = function adminImports({ getUser, models,
+  track = require('../sign-history').publishTracked, invalidate = () => require('./parkingSignTiles').clearTiles(),
   mappingDir = path.join(__dirname, '../uploads/import-mappings') }) {
   const router = express.Router();
   const jobs = new Map();
@@ -27,7 +28,7 @@ module.exports = function adminImports({ getUser, models,
     res.set('Cache-Control', 'no-store');
     if (!req.clerkUserId) return res.sendStatus(401);
     const user = await getUser(req.clerkUserId);
-    if (user.publicMetadata?.role !== 'admin') return res.status(403).json({ error: 'Admin access required.' });
+    if (user.banned || user.publicMetadata?.role !== 'admin') return res.status(403).json({ error: 'Admin access required.' });
     next();
   });
 
@@ -136,10 +137,12 @@ module.exports = function adminImports({ getUser, models,
     if (job.state !== 'ready' || !job.live || !job.report.staged)
       return res.status(409).json({ error: 'Only a reviewed, nonempty NYC preview can be imported.' });
     job.state = 'publishing';
-    models.db.transaction(transaction => publish(job.file, models, transaction)).then(() => {
+    track(models, job.owner, (transaction, snapshot) => publish(job.file, models, transaction, snapshot)).then(() => {
+      invalidate();
       job.state = 'published';
     }).catch(() => {
       job.state = 'failed';
+      void models.incident?.('import.failed', job.id);
       job.error = 'Publication failed. Check database availability and preview again.';
     });
     res.sendStatus(202);

@@ -26,6 +26,7 @@ async function rollback(models, id, actor, reason) {
   const conflict = message => { throw Object.assign(new Error(message), { status: 409 }); };
   await db.transaction(async transaction => {
     await db.query('LOCK TABLE "ParkingSigns" IN SHARE ROW EXCLUSIVE MODE', { transaction });
+    await db.query('LOCK TABLE "ParkingSpots" IN SHARE ROW EXCLUSIVE MODE', { transaction });
     const run = await Import.findOne({ where: { rolledBackAt: null }, order: [['createdAt','DESC']], transaction });
     if (!run || run.id !== id) conflict('Only the latest active import can be rolled back.');
     const query = sql => db.query(sql, { transaction, bind: [id] });

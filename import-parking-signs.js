@@ -7,7 +7,7 @@ const nyc = require('./sign-profiles/nyc.json');
 const { parse } = require('csv-parse');
 const batchSize = 2000;
 const updateColumns = [
-  "street",
+  "updatedAt", "borough", "street",
   "fromStreet",
   "toStreet",
   "sideOfStreet",
@@ -18,9 +18,12 @@ const updateColumns = [
   "latitude",
   "longitude",
 ];
-async function publish(file, models, transaction) {
+async function publish(file, models, transaction, snapshot) {
   const {ParkingSign,syncDatabase} = models;
-  if (!transaction) await syncDatabase();
+  if (!transaction) {
+    await syncDatabase();
+    return require('./sign-history').publishTracked(models, 'cli', (tx, capture) => publish(file, models, tx, capture));
+  }
   const parser = createReadStream(file).pipe(parse({columns:true}));
   let batch = [];
   const flush = async () => {
@@ -29,7 +32,7 @@ async function publish(file, models, transaction) {
   };
   for await (const r of parser) {
     batch.push({
-      sourceId:r.legacy_source_id, street:r.street, fromStreet:r.from_street || null,
+      sourceId:r.legacy_source_id, borough:r.borough || null, street:r.street, fromStreet:r.from_street || null,
       toStreet:r.to_street || null, sideOfStreet:r.side || null, signCode:r.sign_code || null,
       description:r.description || null, signX:Number(r.source_x), signY:Number(r.source_y),
       latitude:Number(r.latitude), longitude:Number(r.longitude)
