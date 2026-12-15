@@ -63,9 +63,9 @@ module.exports = function operations({ models, users }) {
   router.get('/admin/overview', async (req, res) => {
     const today = new Date().toISOString().slice(0, 10);
     const month = { day: { [Op.gte]: since(29).toISOString().slice(0, 10) } };
-    const [registered, daily, monthly, cars, parked, signs, sent, open, latest, loads, reporting, failed, errors, recent] =
+    const [registered, daily, monthly, cars, parked, signs, sent, open, latest, loads, reporting, failed, errors, recent, lastImport] =
       await Promise.all([
-        users.getUserList({ limit: 1 }), Visit.count({ where: { day: today } }),
+        users.getUserList({ limit: 1 }).catch(() => null), Visit.count({ where: { day: today } }),
         Visit.count({ where: month, distinct: true, col: 'actor' }), Car.count(),
         ParkingSpot.count({ distinct: true, col: 'carId' }), ParkingSign.count(),
         ParkingReminderDelivery.count(), Report.count({ where: { status: 'open' } }),
@@ -74,8 +74,9 @@ module.exports = function operations({ models, users }) {
           WHERE action='reminder.failed' AND "createdAt" >= now() - interval '24 hours'`, { type: 'SELECT' }),
         Event.findAll({ where: { action: { [Op.in]: ['api.error','reminder.failed','import.failed'] } }, order: newest, limit: 10 }),
         Visit.findAll({ attributes: ['day', [db.fn('COUNT', db.col('actor')), 'count']], where: month, group: ['day'], order: [['day','ASC']] }),
+        Import.max('createdAt', { where: { rolledBackAt: null } }),
       ]);
-    res.json({ registered: registered.totalCount, daily, monthly, cars, parked, signs, sent, open, latest,
+    res.json({ today, lastImport, registered: registered?.totalCount ?? null, daily, monthly, cars, parked, signs, sent, open, latest,
       loads: loads || 0, reporting: reporting?.enabled !== false, failed: failed[0].count, errors, recent,
       email: emailRemindersConfigured(), uptime: Math.floor(process.uptime()) });
   });
@@ -120,6 +121,7 @@ module.exports = function operations({ models, users }) {
     }
     if (req.query.flagged === 'true') where.flag = { [Op.ne]: null };
     if (req.query.bounds) {
+      if (typeof req.query.bounds !== 'string') fail(400, 'Invalid bounds.');
       const [west,south,east,north] = parse(z.tuple(Array(4).fill(z.coerce.number().finite())), req.query.bounds.split(','));
       where.longitude = { [Op.between]: [west,east] };
       where.latitude = { [Op.between]: [south,north] };
