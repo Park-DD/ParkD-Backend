@@ -26,8 +26,12 @@ async function publish(file, models, transaction, snapshot) {
   }
   const parser = createReadStream(file).pipe(parse({columns:true}));
   let batch = [];
+  let written = 0;
   const flush = async () => {
-    if (batch.length) await ParkingSign.bulkCreate(batch,{updateOnDuplicate:updateColumns, transaction});
+    if (!batch.length) return;
+    await snapshot(batch);
+    await ParkingSign.bulkCreate(batch, { updateOnDuplicate: updateColumns, transaction });
+    written += batch.length;
     batch = [];
   };
   for await (const r of parser) {
@@ -40,6 +44,7 @@ async function publish(file, models, transaction, snapshot) {
     if (batch.length >= batchSize) await flush();
   }
   await flush();
+  return written;
 }
 
 async function main() {

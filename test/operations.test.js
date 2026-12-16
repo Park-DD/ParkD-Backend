@@ -84,11 +84,18 @@ test('isolated PostgreSQL operations and reversible import', { skip: !process.en
   assert.equal((await api('/reports', 'user_Reader', missing, 'POST')).status, 409);
   assert.equal((await control(true)).status, 204);
   assert.equal((await api('/reports', 'user_Reader', missing, 'POST')).status, 201);
-  const batch = [{ ...sample, description: 'Imported' }, { ...sample, sourceId: 'csv:new' }];
-  const run = await publishTracked(models, 'user_Admin', async (transaction, capture) => {
-    await capture(batch);
-    await ParkingSign.bulkCreate(batch, { transaction, updateOnDuplicate: ['description','updatedAt'] });
-  });
+  const fs = require('node:fs');
+  const file = require('node:path').join(require('node:os').tmpdir(), randomUUID() + '.csv');
+  fs.writeFileSync(file, [
+    'legacy_source_id,street,source_x,source_y,longitude,latitude,description',
+    'csv:test,Test Ave,1,2,-73.98,40.75,Imported',
+    'csv:new,Test Ave,1,2,-73.98,40.75,Old rule',
+  ].join('\n'));
+  t.after(() => fs.unlinkSync(file));
+  const publishFile = (tx, capture) => require('../import-parking-signs').publish(file, models, tx, capture);
+  await assert.rejects(publishTracked(models, 'user_Admin', tx => publishFile(tx, async () => {})), /history does not match/);
+  assert.equal(await ParkingSign.count(), 1);
+  const run = await publishTracked(models, 'user_Admin', publishFile);
   assert.equal(run.count, 2);
   const added = await ParkingSign.findOne({ where: { sourceId: 'csv:new' } });
   const spot = await ParkingSpot.create({ carId: car.id, parkingSignId: added.id, latitude: 0, longitude: 0, parkedAt: new Date() });
@@ -98,10 +105,7 @@ test('isolated PostgreSQL operations and reversible import', { skip: !process.en
   assert.equal(await ParkingSign.count(), 1);
   assert.equal((await sign.reload()).description, 'New hours');
   assert.equal(await Event.count({ where: { action: 'import.rolled-back' } }), 1);
-  const newer = await publishTracked(models, 'user_Admin', async (transaction, capture) => {
-    await capture(batch);
-    await ParkingSign.bulkCreate(batch, { transaction, updateOnDuplicate: ['description','updatedAt'] });
-  });
+  const newer = await publishTracked(models, 'user_Admin', publishFile);
   await sign.update({ description: 'Manual edit' });
   await assert.rejects(rollback(models, newer.id, 'user_Admin', 'Test'), /changed after import/);
   assert.equal((await sign.reload()).description, 'Manual edit');

@@ -6,7 +6,7 @@ async function publishTracked(models, actor, publish) {
     const query = (sql, bind) => db.query(sql, { transaction, bind });
     await query('LOCK TABLE "ParkingSigns" IN SHARE ROW EXCLUSIVE MODE');
     const run = await Import.create({ actor, count: 0 }, { transaction });
-    await publish(transaction, async rows => {
+    const written = await publish(transaction, async rows => {
       await query(`INSERT INTO "SignSnapshots" ("importId","sourceId",previous)
         SELECT $1, src, to_jsonb(s) FROM unnest($2::text[]) src
         LEFT JOIN "ParkingSigns" s ON s."sourceId"=src ON CONFLICT DO NOTHING`,
@@ -14,6 +14,9 @@ async function publishTracked(models, actor, publish) {
     });
     const [, count] = await query(`UPDATE "SignSnapshots" h SET digest=md5(to_jsonb(s)::text)
       FROM "ParkingSigns" s WHERE h."importId"=$1 AND h."sourceId"=s."sourceId"`, [run.id]);
+    if (!count.rowCount || count.rowCount !== written) {
+      throw new Error('Import history does not match the number of published signs.');
+    }
     await run.update({ count: count.rowCount }, { transaction });
     await Event.create({ actor, action: 'import.published', target: run.id,
       details: { count: run.count } }, { transaction });

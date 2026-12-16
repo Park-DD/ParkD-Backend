@@ -29,7 +29,14 @@ test('stages distinct panels at one point and reports exact duplicates across ro
   assert.equal(signs[1].arrow,'South');
   assert.equal(signs[0].rule_status,'unknown');
   const saved = [];
-  await publish(path.join(output,"signs.csv"), {syncDatabase:async () => {},ParkingSign:{bulkCreate:rows => saved.push(...rows)}}, {}, async () => {});
+  const captured = [];
+  const written = await publish(path.join(output,"signs.csv"), {
+    ParkingSign: { bulkCreate(rows) {
+      assert.deepEqual(captured, [...saved, ...rows]);
+      saved.push(...rows);
+    } },
+  }, {}, async rows => captured.push(...rows));
+  assert.equal(written, 3);
   assert.equal(saved.length,3);
   assert.match(saved[0].sourceId,/^csv:001:[a-f0-9]{64}$/);
   assert.equal(saved[0].signX,1031236);
