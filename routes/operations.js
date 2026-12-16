@@ -136,15 +136,16 @@ module.exports = function operations({ models, users }) {
       version: z.string().datetime(), reason, ...location,
     }), req.body);
     const [w,s,e,n] = require('../sign-profiles/nyc.json').bounds;
-    if (fields.longitude < w || fields.longitude > e || fields.latitude < s || fields.latitude > n)
-      fail(400, 'Choose a point within the NYC dataset.');
     await db.transaction(async transaction => {
       const sign = await ParkingSign.findByPk(id, { transaction, lock: true });
       if (!sign) fail(404, 'Sign not found.');
       if (sign.updatedAt.toISOString() !== version) fail(409, 'Sign changed. Refresh before editing.');
+      const geographic = sign.sourceId?.startsWith('csv:us:');
+      if (!geographic && (fields.longitude < w || fields.longitude > e || fields.latitude < s || fields.latitude > n))
+        fail(400, 'Choose a point within the NYC dataset.');
       const before = sign.toJSON();
       if (sign.latitude !== fields.latitude || sign.longitude !== fields.longitude) {
-        [fields.signX, fields.signY] = require('proj4')('EPSG:4326', require('../sign-profiles/nyc.json').crs,
+        [fields.signX, fields.signY] = geographic ? [fields.longitude, fields.latitude] : require('proj4')('EPSG:4326', require('../sign-profiles/nyc.json').crs,
           [fields.longitude, fields.latitude]);
       }
       await sign.update(fields, { transaction });

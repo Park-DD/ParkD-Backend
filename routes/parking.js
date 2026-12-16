@@ -1,5 +1,4 @@
 const express = require("express");
-const proj4 = require("proj4");
 const { nicknameIndex } = require("../models/car-nicknames");
 const { Op } = require("sequelize");
 const { db, User, Car, ParkingSign, ParkingSpot } = require("../models");
@@ -10,10 +9,8 @@ const validateBody = require("../validate-body");
 const { uuid, carBody, selectedCarBody, parkingDetailsBody, currentParkingBody } = require("./parking-body-schemas");
 
 const router = express.Router();
-const nyLongIsland = "+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +datum=NAD83 +units=us-ft +no_defs";
 const searchRadiusMeters = 120;
 const newestParkingFirst = [["parkedAt", "DESC"], ["id", "DESC"]];
-const feetPerMeter = 1 / 0.3048006096;
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -44,18 +41,21 @@ function getStreetLabel(sign) {
   return [sign.street, intersection].filter(Boolean).join(" near ");
 }
 
-function getDistanceMeters(first, second) {
-  return Math.hypot(first[0] - second[0], first[1] - second[1]) * 0.3048006096;
+function getDistanceMeters([lon, lat], [otherLon, otherLat]) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((otherLat - lat) * rad / 2) ** 2 +
+    Math.cos(lat * rad) * Math.cos(otherLat * rad) * Math.sin((otherLon - lon) * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
 function groupNearbySigns(signs, origin) {
   // CSV rows sharing a projected coordinate are panels on one physical sign location.
   const groups = new Map();
   for (const sign of signs) {
-    const key = `${sign.signX},${sign.signY}`;
+    const key = `${sign.longitude},${sign.latitude}`;
     let group = groups.get(key);
     if (!group) {
-      const distanceMeters = getDistanceMeters(origin, [sign.signX, sign.signY]);
+      const distanceMeters = getDistanceMeters(origin, [sign.longitude, sign.latitude]);
       if (distanceMeters > searchRadiusMeters) {
         continue;
       }
@@ -90,13 +90,13 @@ function groupNearbySigns(signs, origin) {
 }
 
 async function getNearbySignsFromDatabase(x, y) {
-  const searchRadiusFeet = searchRadiusMeters * feetPerMeter;
-  // The bounding query uses the indexed NYC projection; exact distance is checked after retrieval.
+  const dy = searchRadiusMeters / 110000;
+  const dx = dy / Math.max(0.001, Math.cos(y * Math.PI / 180));
   const cachedSigns = await ParkingSign.findAll({
     where: {
       sourceId: { [Op.like]: "csv:%" },
-      signX: { [Op.between]: [x - searchRadiusFeet, x + searchRadiusFeet] },
-      signY: { [Op.between]: [y - searchRadiusFeet, y + searchRadiusFeet] },
+      longitude: { [Op.between]: [x - dx, x + dx] },
+      latitude: { [Op.between]: [y - dy, y + dy] },
     },
     attributes: [
       "id",
@@ -128,7 +128,7 @@ async function getOrCreateUser(clerkUserId, transaction) {
 
 async function serializeSignGroup(sign, transaction) {
   const matching = await ParkingSign.findAll({
-    where: { signX: sign.signX, signY: sign.signY, sideOfStreet: sign.sideOfStreet },
+    where: { longitude: sign.longitude, latitude: sign.latitude, sideOfStreet: sign.sideOfStreet },
     order: [["sourceId", "ASC"]],
     transaction,
   });
@@ -371,11 +371,10 @@ router.put("/parking-state/current", validateBody(currentParkingBody), async (re
 router.get("/parking-signs/nearby", async (req, res) => {
   const latitude = requireNumber(req.query.latitude, "latitude", -90, 90);
   const longitude = requireNumber(req.query.longitude, "longitude", -180, 180);
-  const [x, y] = proj4("EPSG:4326", nyLongIsland, [longitude, latitude]);
   res
     .status(200)
     .set("X-Data-Source", "postgres")
-    .json(await getNearbySignsFromDatabase(x, y));
+    .json(await getNearbySignsFromDatabase(longitude, latitude));
 });
 
 router.use((error, req, res, next) => {

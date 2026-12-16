@@ -56,6 +56,7 @@ const ParkingSign = db.define("ParkingSign", {
   },
 }, {
   indexes: [
+    { fields: ["longitude", "latitude"], name: "parking_sign_geographic_idx" },
     { fields: ["signX", "signY"], name: "parking_sign_coordinates_idx" },
   ],
 });

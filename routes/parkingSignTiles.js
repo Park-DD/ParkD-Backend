@@ -64,13 +64,11 @@ function createFeatures(signs) {
   // Keep one point per physical sign location and include all of its regulatory panels.
   const groups = new Map();
   for (const sign of signs) {
-    const key = `${sign.signX},${sign.signY}`;
+    const key = `${sign.longitude},${sign.latitude}`;
     const group = groups.get(key) || {
       id: sign.id,
-      signX: sign.signX,
-      signY: sign.signY,
-      latitude: sign.latitude,
       longitude: sign.longitude,
+      latitude: sign.latitude,
       street: [sign.street, [sign.fromStreet, sign.toStreet].filter(Boolean).join(" & ")]
         .filter(Boolean)
         .join(" near ") || "Nearby street sign",
@@ -135,8 +133,7 @@ function cacheTile(key, tile) {
 async function createTile(z, x, y) {
   const bounds = getExpandedTileBounds(z, x, y);
   if (
-    bounds.east < -74.3 || bounds.west > -73.65 ||
-    bounds.north < 40.45 || bounds.south > 41.0
+    bounds.north < -85 || bounds.south > 85
   ) {
     return {
       body: Buffer.from(fromGeojsonVt({
@@ -145,13 +142,11 @@ async function createTile(z, x, y) {
       etag: null,
     };
   }
-  const projectedBounds = getProjectedBounds(bounds);
-  // Query only signs in this tile's projected bounds plus a small edge buffer.
   const signs = await ParkingSign.findAll({
     where: {
       sourceId: { [Op.like]: "csv:%" },
-      signX: { [Op.between]: [projectedBounds.minX, projectedBounds.maxX] },
-      signY: { [Op.between]: [projectedBounds.minY, projectedBounds.maxY] },
+      longitude: { [Op.between]: [bounds.west, bounds.east] },
+      latitude: { [Op.between]: [bounds.south, bounds.north] },
     },
     attributes: [
       "id", "sourceId", "street", "fromStreet", "toStreet", "sideOfStreet",
@@ -219,8 +214,8 @@ router.get("/api/parking-signs/:signId", async (req, res, next) => {
   const group = await ParkingSign.findAll({
     where: {
       sourceId: { [Op.like]: "csv:%" },
-      signX: sign.signX,
-      signY: sign.signY,
+      longitude: sign.longitude,
+      latitude: sign.latitude,
       sideOfStreet: sign.sideOfStreet,
     },
     order: [["sourceId", "ASC"]],

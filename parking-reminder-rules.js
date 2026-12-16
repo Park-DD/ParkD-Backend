@@ -60,6 +60,7 @@ function reminderWindow(now = new Date()) {
 }
 
 function getReminderDeadline(sign, panels, now = new Date()) {
+  if (sign.sourceId?.startsWith("csv:us:")) return { status: "unavailable" };
   const { date, weekday, afterSeven } = reminderWindow(now);
   const calendar = suspensionCalendars[date.slice(0, 4)];
   const sameSide = panels.filter(panel => panel.sideOfStreet === sign.sideOfStreet);
