@@ -79,7 +79,12 @@ async function syncDatabase() {
   if (tables.includes(parkingSignTableName)) {
     const columns = await queryInterface.describeTable(parkingSignTableName);
     for (const field of ['borough', 'flag']) {
-      if (!columns[field]) await queryInterface.addColumn(parkingSignTableName, field, { type: DataTypes.STRING });
+      if (!columns[field]) {
+        await queryInterface.addColumn(parkingSignTableName, field, {
+          type: ParkingSign.rawAttributes[field].type,
+          allowNull: true,
+        });
+      }
     }
     if (!columns.sideOfStreet) {
       await queryInterface.addColumn(parkingSignTableName, "sideOfStreet", {
