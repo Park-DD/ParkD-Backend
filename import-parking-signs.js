@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { createReadStream } = require("node:fs");
 const fs = require('node:fs');
 const { parseArgs, isDeepStrictEqual } = require('node:util');
@@ -18,11 +19,12 @@ const updateColumns = [
   "latitude",
   "longitude",
 ];
-async function publish(file, models, transaction, snapshot) {
+
+async function publish(file, models, transaction, snapshot, repeatedIds) {
   const {ParkingSign,syncDatabase} = models;
   if (!transaction) {
     await syncDatabase();
-    return require('./sign-history').publishTracked(models, 'cli', (tx, capture) => publish(file, models, tx, capture));
+    return require('./sign-history').publishTracked(models, 'cli', (tx, capture) => publish(file, models, tx, capture, repeatedIds));
   }
   const parser = createReadStream(file).pipe(parse({columns:true}));
   let batch = [];
@@ -35,10 +37,16 @@ async function publish(file, models, transaction, snapshot) {
     batch = [];
   };
   for await (const r of parser) {
+    const legacy = !!r.legacy_source_id;
+    // Shared pole IDs cannot identify individual panels.
+    const identity = r.source_id && !repeatedIds?.has(r.source_id) ? ['asset', r.source_id] : ['panel', r.panel_fingerprint];
+    const sourceId = r.legacy_source_id || 'csv:us:' + createHash('sha256').update(JSON.stringify([
+      r.country, r.region, r.city, r.dataset, identity,
+    ])).digest('hex');
     batch.push({
-      sourceId:r.legacy_source_id, borough:r.borough || null, street:r.street, fromStreet:r.from_street || null,
+      sourceId, borough: legacy ? r.borough || null : r.city + ', ' + r.region, street:r.street, fromStreet:r.from_street || null,
       toStreet:r.to_street || null, sideOfStreet:r.side || null, signCode:r.sign_code || null,
-      description:r.description || null, signX:Number(r.source_x), signY:Number(r.source_y),
+      description:r.description || null, signX:Number(legacy ? r.source_x : r.longitude), signY:Number(legacy ? r.source_y : r.latitude),
       latitude:Number(r.latitude), longitude:Number(r.longitude)
     });
     if (batch.length >= batchSize) await flush();

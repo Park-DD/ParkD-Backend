@@ -72,9 +72,9 @@ test('admin check, ownership, exact NYC mapping and one-time approval',async t =
   assert.match(writes[0].sourceId,/^csv:1:/);
 });
 
-test('draft mapping is reusable and preview only, with exclusions',async t=>{
+test('draft mapping is reusable and excludes duplicate panels',async t=>{
   const {upload,call,wait,writes} = setup(t);
-  const csv = 'longitude,latitude,legend\n-97,30,Test\n-97,30,Test';
+  const csv = 'longitude,latitude,legend\n-97,30,NO PARKING\n-97,30,NO PARKING';
   const job = await upload(csv);
   const url = '/'+job.id;
   assert.equal(job.profile.columns.description,'legend');
@@ -83,9 +83,80 @@ test('draft mapping is reusable and preview only, with exclusions',async t=>{
   assert.equal((await call(url+'/preview',{profile})).status,202);
   const preview = await wait(url);
   assert.equal(preview.report.excluded.exact_duplicate,1);
-  assert.equal((await call(url+'/approve',{live:true})).status,409);
+  assert.equal(preview.live,true);
   assert.equal((await call(url+'/save',{})).status,204);
   assert.equal((await upload(csv)).profile.city,'Test');
+  assert.equal(writes.length,0);
+});
+
+test('Seattle SDOT CSV fills source details and previews projected coordinates', async t => {
+  const {upload,call,wait} = setup(t);
+  const headers = 'OBJECTID,COMPKEY,COMPTYPE,SEGKEY,ELMNTKEY,DISTANCE,WIDTH,UNITID,UNITTYPE,SIGNTYPE,STANDARDTEXT,CATEGORY,CATEGORYDESCR,UNITDESC,FACING,SUPPORT,SUPPORTDESCR,COLOR1,SIGNSZ,REFLECTIVEYN,FIELDNOTES,CUSTOM,CUSTOMTEXT,STARTDAY,ENDDAY,STARTTIME,ENDTIME,SE_ANNO_CAD_DATA,x,y';
+  const sign = {COMPKEY:'48437',SIGNTYPE:'R7-NP',CATEGORYDESCR:'No Parking',
+    UNITDESC:'YALE AVE N (R8-2P6Z24 ""-08"")', FIELDNOTES:'""-08""',
+    x:'1273941.539189294',y:'203832.12698076665'};
+  const values = headers.split(',').map(k=>sign[k]);
+  const job = await upload('\uFEFF'+headers+'\r\n'+values.join(',')+'\r\n'+values.slice(0,-2).join(','));
+  assert.equal(job.recognized,true);
+  assert.equal(job.profile.city,'Seattle');
+  assert.equal(job.profile.timezone,'America/Los_Angeles');
+  const url = '/'+job.id;
+  assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+  const preview = await wait(url);
+  assert.equal(preview.live,true);
+  assert.equal((await call(url+'/approve',{})).status,202);
+  assert.equal((await wait(url)).state,'published');
+  const [row] = preview.rows;
+  assert.equal(preview.report.excluded.incomplete_row,1);
+  assert.equal(row.sign_code,'R7-NP');
+  assert.equal(row.description,'No Parking');
+  assert.ok(Math.abs(+row.latitude - 47.55) < 0.02);
+  assert.ok(Math.abs(+row.longitude + 122.32) < 0.02);
+});
+
+test('other CSV formats report the offending line without exposing row data', async t => {
+  const {upload,call,wait} = setup(t);
+  const job = await upload('Lat,Lon,Description\n41.8781,-87.6298,NO PARKING\n41.88,-87.63,Private "text"');
+  const url = '/'+job.id;
+  assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+  const result = await wait(url);
+  assert.equal(result.state,'failed');
+  assert.match(result.error,/quoting error near line 3/);
+  assert.doesNotMatch(result.error,/Private/);
+  assert.equal((await call(url+'/approve',{})).status,409);
+});
+
+test('unknown city formats infer location, separate cities and keep panels sharing an ID', async t => {
+  const {upload,call,wait,writes} = setup(t);
+  const header = 'SignID;Lng;Lat;Sign Text;Street Name\n';
+  for (const [city, coords] of [['Boston','-71.0589;42.3601'],['Chicago','-87.6298;41.8781']]) {
+    const csv = header + ['NO PARKING','NO STOPPING','STOP'].map(text => '1;'+coords+';'+text+';Main').join('\n');
+    const job = await upload(csv);
+    assert.equal(job.inferred,true);
+    assert.equal(job.saved,false);
+    assert.equal(job.profile.city,city);
+    assert.equal(job.profile.columns.source_id,'SignID');
+    const url = '/'+job.id;
+    assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+    const preview = await wait(url);
+    assert.equal(preview.report.excluded.not_recognized_as_parking,1);
+    assert.equal((await call(url+'/approve',{})).status,202);
+    assert.equal((await wait(url)).state,'published');
+    assert.equal((await upload(csv)).saved,true);
+  }
+  assert.equal(new Set(writes.map(row=>row.sourceId)).size,4);
+});
+
+test('ambiguous places and unsupported coordinates stay editable, empty previews cannot publish', async t => {
+  const {upload,call,wait,writes} = setup(t);
+  const mixed = await upload('City,Lat,Lon,Description\nChicago,41.88,-87.63,No Parking\nBoston,42.36,-71.05,No Parking');
+  assert.equal(mixed.inferred,false);
+  assert.equal((await upload('x,y,code\n123456,789012,R7-1')).inferred,false);
+  const job = await upload('Lat,Lon,Description\n41.8781,-87.6298,STOP');
+  const url = '/'+job.id;
+  assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
+  assert.equal((await wait(url)).report.staged,0);
+  assert.equal((await call(url+'/approve',{})).status,409);
   assert.equal(writes.length,0);
 });
 
@@ -102,6 +173,7 @@ test('large previews count the full file while returning only five sample rows',
   const preview = await wait(url);
   assert.equal(preview.report.staged,500);
   assert.equal(preview.rows.length,5);
-  assert.equal(preview.live,false);
-  assert.equal((await call(url+'/approve',{})).status,409);
+  assert.equal(preview.live,true);
+  assert.equal((await call(url+'/approve',{})).status,202);
+  assert.equal((await wait(url)).state,'published');
 });

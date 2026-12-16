@@ -4,15 +4,32 @@ const { createHash } = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { parse } = require('csv-parse');
 const proj4 = require('proj4');
+// Seattle SDOT exports Washington North coordinates in US survey feet.
+proj4.defs('EPSG:2926', '+proj=lcc +lat_0=47 +lon_0=-120.833333333333 +lat_1=48.7333333333333 +lat_2=47.5 +x_0=500000.0001016 +y_0=0 +ellps=GRS80 +towgs84=-0.991,1.9072,0.5129,-1.25033e-07,-4.6785e-08,-5.6529e-08,0 +units=us-ft +no_defs');
 const {validate,checkHeaders} = require('./sign-profiles');
 const nyc = require('./sign-profiles/nyc.json');
 const clean = value => value.trim().replace(/\s+/g, ' ');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const csv = fields => fields.map(v => '"' + String(v).replaceAll('"', '""') + '"').join(',') + '\n';
 
-async function stage(input, dir, profile = nyc, previewRows) {
+function parkingPanel(row, code, description) {
+  const text = [description, row.sign_category, row['Asset Sub Category'], row.asset_sub_category].join(' ');
+  return /^R[78](?:-|$)/i.test(code) ||
+    /\b(parking|park only|n?prk|standing|stopping|tow[ -]?away|loading|unloading|street (?:cleaning|sweeping)|permit only|metered|bus (?:stop|zone)|load zone|load\/unload)\b/i.test(text);
+}
+
+// Write normalized signs and excluded rows separately. The optional repeatedIds set is
+// both the switch for additional US publication checks and an output consumed by publish().
+async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
+  const publishingUS = !!repeatedIds;
+  const seattle = require('./sign-profiles/seattle.json');
+  const sdot = profile.dataset === seattle.dataset && profile.headers?.length === seattle.headers.length &&
+    seattle.headers.every(header => profile.headers.includes(header));
+  const sourceIds = new Set();
   validate(profile);
-  const projection = proj4(profile.crs, 'EPSG:4326');
+  let projection;
+  try { projection = proj4(profile.crs, 'EPSG:4326'); }
+  catch { throw Object.assign(new Error('Unsupported coordinate system'), { code: 'INVALID_CRS' }); }
   const [west,south,east,north] = profile.bounds;
   const scope = [profile.country,profile.region,profile.city,profile.dataset];
   let schema;
@@ -23,6 +40,10 @@ async function stage(input, dir, profile = nyc, previewRows) {
   try {
     await pipeline(fs.createReadStream(input), parse({
       bom: true, delimiter: profile.delimiter, skip_empty_lines: true,
+      // ArcGIS drops trailing coordinates entirely for missing geometries.
+      relax_column_count_less: sdot,
+      // SDOT includes literal quotes inside unquoted location descriptions.
+      relax_quotes: sdot,
       columns(headers) {
         checkHeaders(headers,profile);
         schema = [...headers].sort();
@@ -33,6 +54,12 @@ async function stage(input, dir, profile = nyc, previewRows) {
       yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','source_x','source_y','legacy_source_id','borough']);
       for await (const r of records) {
         const row = ++report.rows + 1;
+        const incomplete = schema.some(k => !Object.hasOwn(r,k));
+        if (incomplete) {
+          report.excluded.incomplete_row = (report.excluded.incomplete_row || 0) + 1;
+          fs.writeSync(review, csv([row,'incomplete_row',...schema.map(k => r[k] ?? '')]));
+          continue;
+        }
         const raw = schema.map(k => r[k]);
         const id = hash([scope,schema.map(k => [k,r[k]])]);
         const get = k => Object.hasOwn(profile.columns,k) ? r[profile.columns[k]] : '';
@@ -51,11 +78,20 @@ async function stage(input, dir, profile = nyc, previewRows) {
         else if (!code && !description) reason = 'missing_sign_details';
         else if (![lon,lat].every(Number.isFinite)) reason = 'invalid_coordinates';
         else if (!(lon >= west && lon <= east && lat >= south && lat <= north)) reason = 'outside_bounds';
+        else if (publishingUS && profile.parkingSignsOnly !== false && !parkingPanel(r,code,description))
+          reason = 'not_recognized_as_parking';
+        else if (publishingUS && (get('street').length > 255 || get('side').length > 8 ||
+          get('from_street').length > 255 || get('to_street').length > 255 || code.length > 255)) reason = 'field_too_long';
         else if (seen.has(id)) reason = 'exact_duplicate';
         if (reason) {
           report.excluded[reason] = (report.excluded[reason] || 0) + 1;
           fs.writeSync(review, csv([row,reason,...raw]));
           continue;
+        }
+        if (publishingUS) {
+          const sourceId = get('source_id').trim();
+          if (sourceIds.has(sourceId)) repeatedIds.add(sourceId);
+          sourceIds.add(sourceId);
         }
         seen.add(id);
         report.staged++;

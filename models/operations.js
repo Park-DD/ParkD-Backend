@@ -21,6 +21,9 @@ const Snapshot = db.define('SignSnapshot', {
   importId: { type: T.UUID, primaryKey: true }, sourceId: { type: T.STRING, primaryKey: true },
   previous: T.JSONB, digest: T.STRING,
 }, { timestamps: false });
+const SignMapping = db.define('SignMapping', {
+  key: { type: T.STRING, primaryKey: true }, profile: { type: T.JSONB, allowNull: false },
+});
 const Setting = db.define('AdminSetting', {
   key: { type: T.STRING, primaryKey: true }, enabled: T.BOOLEAN,
 });
@@ -32,4 +35,5 @@ async function visit(actor, map = false) {
 function incident(action, target, count = 1) {
   return Event.create({ actor: 'system', action, target, details: { count } }).catch(() => {});
 }
-module.exports = { Report, Event, Visit, Import, Snapshot, Setting, visit, incident };
+
+module.exports = { Report, Event, Visit, Import, Snapshot, Setting, SignMapping, visit, incident };

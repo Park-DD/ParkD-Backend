@@ -7,17 +7,39 @@ const { isDeepStrictEqual } = require('node:util');
 const { pipeline } = require('node:stream/promises');
 const { detect, fields, validate, checkHeaders } = require('../sign-profiles');
 const nyc = require('../sign-profiles/nyc.json');
+const inferCity = require('../detect-city');
 const stage = require('../stage-signs');
 const { publish } = require('../import-parking-signs');
 
 const limit = 512 * 1024 * 1024;
 const busy = job => ['staging', 'publishing'].includes(job.state);
 
+function previewError(error) {
+  // Parser messages may contain raw uploaded data. Only return safe diagnostics.
+  const line = Number.isInteger(error?.lines) ? ' near line ' + error.lines : '';
+  if (error?.code === 'INVALID_CRS') return 'Unsupported coordinate system. Check the EPSG code or PROJ definition.';
+  if (error?.code === 'ENOSPC') return 'The server ran out of temporary storage while preparing the preview.';
+  if (error?.code?.includes('QUOTE')) return 'CSV quoting error' + line + '. Check for unescaped or unmatched quotation marks.';
+  if (error?.code?.startsWith('CSV_RECORD_INCONSISTENT'))
+    return 'CSV column count differs from the header' + line + '. Check for missing values or extra separators.';
+  if (error?.message === 'No sign records found') return 'This CSV contains a header but no sign records.';
+  return 'Preview failed' + line + '. Check the file format and source mapping.';
+}
+
 module.exports = function adminImports({ getUser, models,
   track = require('../sign-history').publishTracked, invalidate = () => require('./parkingSignTiles').clearTiles(),
   mappingDir = path.join(__dirname, '../uploads/import-mappings') }) {
   const router = express.Router();
   const jobs = new Map();
+
+  async function saveMapping(job, transaction) {
+    if (models.SignMapping) {
+      await models.SignMapping.upsert({ key: job.key, profile: job.mapping }, { transaction });
+    } else {
+      fs.mkdirSync(mappingDir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(job.mappingFile, JSON.stringify(job.mapping), { mode: 0o600 });
+    }
+  }
 
   function discard(job) {
     jobs.delete(job.id);
@@ -50,13 +72,23 @@ module.exports = function adminImports({ getUser, models,
         }
       }, fs.createWriteStream(job.input));
       const detected = detect(job.input);
+      job.recognized = !!detected.city;
+      if (!job.recognized) inferCity(job.input, detected);
+      job.inferred = !job.recognized && !!detected.city;
+      // Two cities can export identical columns. Include the inferred dataset when available,
+      // while sorting headers so a reordered export can reuse its mapping.
       const key = createHash('sha256').update(JSON.stringify([
-        job.owner, detected.delimiter, [...detected.headers].sort(),
+        job.owner, detected.dataset, detected.delimiter, [...detected.headers].sort(),
       ])).digest('hex');
       job.mappingFile = path.join(mappingDir, key + '.json');
-      job.recognized = !!detected.city;
-      const saved = !detected.city && fs.existsSync(job.mappingFile);
-      job.profile = saved ? JSON.parse(fs.readFileSync(job.mappingFile, 'utf8')) : detected;
+      job.key = key;
+      let stored;
+      if (!job.recognized) {
+        if (models.SignMapping) stored = (await models.SignMapping.findByPk(key))?.profile;
+        else if (fs.existsSync(job.mappingFile)) stored = JSON.parse(fs.readFileSync(job.mappingFile, 'utf8'));
+      }
+      const saved = !!stored;
+      job.profile = stored || detected;
       job.state = 'mapping';
       const timer = setInterval(() => {
         if (!busy(job)) {
@@ -66,7 +98,7 @@ module.exports = function adminImports({ getUser, models,
       }, 60 * 60 * 1000);
       timer.unref();
       job.timer = timer;
-      res.json({ id: job.id, profile: job.profile, fields, saved, recognized: !!detected.city });
+      res.json({ id: job.id, profile: job.profile, fields, saved, recognized: job.recognized, inferred: job.inferred });
     } catch {
       discard(job);
       res.status(400).json({ error: 'Check the 512 MiB limit and UTF-8 CSV header for missing or duplicate names.' });
@@ -105,8 +137,10 @@ module.exports = function adminImports({ getUser, models,
       return res.status(400).json({ error: error.message });
     }
     // Only an unchanged server-recognized NYC profile may generate legacy IDs.
-    job.live = isDeepStrictEqual(job.profile, nyc) && isDeepStrictEqual(profile, nyc);
-    const mapping = job.live ? nyc : { ...profile, reviewOnly: true };
+    const legacy = isDeepStrictEqual(job.profile, nyc);
+    job.live = legacy ? isDeepStrictEqual(profile, nyc) :
+      profile.country === 'US' && /^[A-Z]{2}$/.test(profile.region) && profile.city.length <= 150;
+    const mapping = legacy && job.live ? nyc : { ...profile, reviewOnly: true };
     job.state = 'staging';
     job.error = job.report = job.rows = null;
     const output = path.join(job.dir, randomUUID());
@@ -114,30 +148,36 @@ module.exports = function adminImports({ getUser, models,
     job.output = output;
     job.file = path.join(output, 'signs.csv');
     const rows = [];
-    stage(job.input, output, mapping, rows).then(report => {
+    // A shared ID can represent several panels on a pole. Staging discovers those collisions
+    // across the entire file before the publisher splits the accepted rows into batches.
+    job.repeatedIds = job.live && !legacy ? new Set() : null;
+    stage(job.input, output, mapping, rows, job.repeatedIds).then(report => {
       job.rows = rows;
       job.report = report;
       job.mapping = mapping;
       job.state = 'ready';
-    }).catch(() => {
+    }).catch(error => {
       job.state = 'failed';
-      job.error = 'Preview failed. Check the coordinate system, CSV quoting and row lengths.';
+      job.error = previewError(error);
     });
     res.sendStatus(202);
   });
 
-  router.post('/:id/save', ({ job }, res) => {
+  router.post('/:id/save', async ({ job }, res) => {
     if (job.state !== 'ready' || !job.report.staged || job.recognized) return res.sendStatus(409);
-    fs.mkdirSync(mappingDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(job.mappingFile, JSON.stringify(job.mapping), { mode: 0o600 });
+    await saveMapping(job);
     res.sendStatus(204);
   });
 
   router.post('/:id/approve', ({ job }, res) => {
     if (job.state !== 'ready' || !job.live || !job.report.staged)
-      return res.status(409).json({ error: 'Only a reviewed, nonempty NYC preview can be imported.' });
+      return res.status(409).json({ error: 'Review a nonempty US parking sign preview before publishing.' });
     job.state = 'publishing';
-    track(models, job.owner, (transaction, snapshot) => publish(job.file, models, transaction, snapshot)).then(() => {
+    track(models, job.owner, async (transaction, snapshot) => {
+      const count = await publish(job.file, models, transaction, snapshot, job.repeatedIds);
+      if (!job.recognized) await saveMapping(job, transaction);
+      return count;
+    }).then(() => {
       invalidate();
       job.state = 'published';
     }).catch(() => {
