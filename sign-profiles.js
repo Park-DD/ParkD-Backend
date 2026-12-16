@@ -4,12 +4,18 @@ const { parse } = require('csv-parse/sync');
 
 const directory = path.join(__dirname, 'sign-profiles');
 const aliases = {
-  source_id: ['id','objectid','asset_id','sign_id','order_number','sign_asset_id'],
-  sign_code: ['code','mutcd_code'], description: ['legend','sign_message','sign_description','text'],
-  street: ['streetname','on_street'], from_street: ['from_st'], to_street: ['to_st'],
-  side: ['side_of_street'], facing: ['direction_facing','facing_direction'],
-  arrow: ['arrow_direction','arrow_dir'], notes: ['sign_notes'],
-  x: ['longitude','lon','lng','sign_x_coord'], y: ['latitude','lat','sign_y_coord']
+  source_id: ['sign_id','asset_id','id','objectid','order_number','sign_asset_id'],
+  sign_code: ['code','mutcd_code','sign_type','signtype','mutcd','signcode','sign_type_code'],
+  description: ['legend','sign_message','sign_description','text','sign_text','signtext','sign_desc','standardtext','categorydescr','restriction','message'],
+  street: ['streetname','on_street','street_name','road_name'],
+  from_street: ['from_st'],
+  to_street: ['to_st'],
+  side: ['side_of_street'],
+  facing: ['direction_facing','facing_direction'],
+  arrow: ['arrow_direction','arrow_dir'],
+  notes: ['sign_notes'],
+  x: ['longitude','lon','lng','sign_x_coord','point_x','x_coord','x_coordinate','long','gps_longitude'],
+  y: ['latitude','lat','sign_y_coord','point_y','y_coord','y_coordinate','gps_latitude']
 };
 const categories = ['METERED_PARKING','TIME_LIMITED','STREET_CLEANING','NO_PARKING',
   'NO_STANDING','NO_STOPPING','COMMERCIAL','LOADING_ZONE','PERMIT_ONLY','BUS_STOP','INFORMATIONAL','UNKNOWN'];
@@ -63,10 +69,23 @@ function detect(input, output) {
     JSON.parse(fs.readFileSync(path.join(directory,f),'utf8'))).filter(p =>
     p.delimiter === delimiter && p.headers?.length === headers.length && p.headers.every(h => headers.includes(h)));
   if (matches.length === 1) return matches[0];
+  const normalize = h => h.trim().toLowerCase().replace(/[ -]+/g,'_');
+  // Socrata exports use display labels as well as API field names.
+  const austin = require('./sign-profiles/austin.json');
+  const actual = new Map(headers.map(h => [normalize(h), h]));
+  if (delimiter === ',' && headers.length === austin.headers.length && austin.headers.every(h => actual.has(h))) {
+    const remap = obj => Object.fromEntries(Object.entries(obj).map(([k,v]) => [k,actual.get(v)]));
+    return {...austin, headers, columns:remap(austin.columns), filters:{[actual.get('asset_removal_date')]:['']}};
+  }
   const columns = {};
   for (const [field,names] of Object.entries(aliases)) {
-    const found = headers.filter(h => [field,...names].includes(h.trim().toLowerCase().replace(/[ -]+/g,'_')));
-    if (found.length === 1) columns[field] = found[0];
+    for (const name of [field,...names]) {
+      const found = headers.filter(h => normalize(h).replaceAll('_','') === name.replaceAll('_',''));
+      if (found.length === 1) {
+        columns[field] = found[0];
+        break;
+      }
+    }
   }
   const draft = {country:'',region:'',city:'',dataset:'',timezone:'',crs:'',bounds:[],
     delimiter,decimal:'.',columns,headers,filters:{},categories:{},reviewOnly:true};
