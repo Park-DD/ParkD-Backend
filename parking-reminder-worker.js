@@ -75,6 +75,7 @@ function startParkingReminderWorker() {
     return () => {};
   }
   let running = false;
+
   async function tick() {
     if (running) return;
     running = true;
@@ -86,6 +87,7 @@ function startParkingReminderWorker() {
       running = false;
     }
   }
+
   const interval = setInterval(tick, 60_000);
   interval.unref();
   void tick();

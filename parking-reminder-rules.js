@@ -55,10 +55,13 @@ function parseStreetCleaning(description) {
 
 function reminderWindow(now = new Date()) {
   const { year, month, day, hour } = Object.fromEntries(nyClock.formatToParts(now).map(({ type, value }) => [type, value]));
+  // Advance the New York calendar date in UTC to avoid adding 24 hours across a daylight saving change.
   const tomorrow = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + 1));
   return { date: tomorrow.toISOString().slice(0, 10), weekday: tomorrow.getUTCDay(), afterSeven: Number(hour) >= 19 };
 }
 
+// Only return 'none' after checking a supported schedule. 'unavailable' means the
+// calendar or panel text cannot establish whether a reminder is due.
 function getReminderDeadline(sign, panels, now = new Date()) {
   if (sign.sourceId?.startsWith("csv:us:")) return { status: "unavailable" };
   const { date, weekday, afterSeven } = reminderWindow(now);

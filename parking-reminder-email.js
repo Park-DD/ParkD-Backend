@@ -6,6 +6,8 @@ function emailRemindersConfigured() {
 
 async function sendParkingReminder({ carId, carName, address, deadline }) {
   const { date, time } = deadline;
+  // A provider request can succeed before the delivery record commits. Keep the same
+  // idempotency key across retries for this car and local deadline.
   const key = createHash("sha256").update(`${carId}/${date}/${time}`).digest("hex");
   const localDate = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" })
     .format(new Date(`${date}T00:00:00Z`));

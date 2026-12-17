@@ -49,7 +49,7 @@ function getDistanceMeters([lon, lat], [otherLon, otherLat]) {
 }
 
 function groupNearbySigns(signs, origin) {
-  // CSV rows sharing a projected coordinate are panels on one physical sign location.
+  // CSV rows sharing a coordinate are panels on one physical sign location.
   const groups = new Map();
   for (const sign of signs) {
     const key = `${sign.longitude},${sign.latitude}`;
@@ -184,6 +184,8 @@ async function getCurrentParkingState(user) {
     }
   }
 
+  // Insertion order follows the newest-first query. The most recent spot can belong to
+  // a different car than the one selected for the next parking action.
   const activeParking = parkingByCar.values().next().value || null;
 
   return {
@@ -281,6 +283,8 @@ router.patch("/parking-state/selected-car", validateBody(selectedCarBody), async
   res.status(200).json({ selectedCarId: carId });
 });
 
+// The spot ID identifies the version the client saw. Re-read it under the car lock so a
+// late edit or delete cannot change a replacement spot saved by another device.
 async function withCurrentParkingSpot(req, change) {
   const carId = requireUuid(req.params.carId, "carId");
   const spotId = requireUuid(req.params.spotId, "spotId");

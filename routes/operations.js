@@ -15,11 +15,13 @@ const reportBody = z.union([
   z.strictObject({ ...location, category: z.literal('Missing sign'), note: text(500) }),
 ]);
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+
 function parse(schema, value) {
   const result = schema.safeParse(value);
   if (!result.success) fail(400, 'Check the required fields and try again.');
   return result.data;
 }
+
 const since = days => new Date(Date.now() - days * 86400000);
 const page = req => ({ limit: 30, offset: parse(z.coerce.number().int().min(0).max(1000000), req.query.offset ?? 0) });
 const newest = [['createdAt', 'DESC'], ['id', 'DESC']];
@@ -28,14 +30,18 @@ module.exports = function operations({ models, users }) {
   const { db, Car, ParkingSign, ParkingSpot, ParkingReminderDelivery, User,
     Report, Event, Visit, Import, Setting, visit } = models;
   const router = express.Router();
+
   const audit = (req, action, target, reason, transaction, details) =>
     Event.create({ actor: req.clerkUserId, action, target, reason, details }, { transaction });
+
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (!req.clerkUserId) return res.sendStatus(401);
     next();
   });
+
   router.post('/map-load', async (req, res) => { await visit(req.clerkUserId, true); res.sendStatus(204); });
+
   router.post('/reports', async (req, res) => {
     const data = parse(reportBody, req.body);
     if ((await Setting.findByPk('reports'))?.enabled === false) fail(409, 'Reports are temporarily paused.');
@@ -43,6 +49,7 @@ module.exports = function operations({ models, users }) {
     const sign = data.signId && await ParkingSign.findByPk(data.signId);
     if (data.signId && !sign) fail(404, 'This sign is no longer available.');
     await db.transaction(async transaction => {
+      // Serialize submissions by reporter so concurrent requests see each other's count and open reports.
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', { bind: [reporter], transaction });
       const where = { reporter, createdAt: { [Op.gt]: since(1) } };
       if (await Report.count({ where, transaction }) >= 20) fail(429, 'Daily report limit reached.');
@@ -60,6 +67,7 @@ module.exports = function operations({ models, users }) {
     if (user.banned || user.publicMetadata?.role !== 'admin') fail(403, 'Admin access required.');
     next();
   });
+
   router.get('/admin/overview', async (req, res) => {
     const today = new Date().toISOString().slice(0, 10);
     const month = { day: { [Op.gte]: since(29).toISOString().slice(0, 10) } };
@@ -80,6 +88,7 @@ module.exports = function operations({ models, users }) {
       loads: loads || 0, reporting: reporting?.enabled !== false, failed: failed[0].count, errors, recent,
       email: emailRemindersConfigured(), uptime: Math.floor(process.uptime()) });
   });
+
   router.patch('/admin/settings', async (req, res) => {
     const { enabled, reason } = parse(z.strictObject({ enabled: z.boolean(), reason: text(300) }), req.body);
     await db.transaction(async transaction => {
@@ -88,10 +97,12 @@ module.exports = function operations({ models, users }) {
     });
     res.sendStatus(204);
   });
+
   router.get('/admin/reports', async (req, res) => {
     const status = parse(z.enum(['open','approved','dismissed']), req.query.status || 'open');
     res.json(await Report.findAll({ where: { status }, attributes: { exclude: ['reporter'] }, order: newest, ...page(req) }));
   });
+
   router.patch('/admin/reports/:id', async (req, res) => {
     const id = parse(uuid, req.params.id);
     const data = parse(z.strictObject({ status: z.enum(['approved','dismissed']), reason }), req.body);
@@ -103,14 +114,18 @@ module.exports = function operations({ models, users }) {
     });
     res.sendStatus(204);
   });
+
   router.get('/admin/events', async (req, res) => res.json(await Event.findAll({ order: newest, ...page(req) })));
+
   router.get('/admin/history', async (req, res) => res.json(await Import.findAll({ order: newest, ...page(req) })));
+
   router.post('/admin/history/:id/rollback', async (req, res) => {
     const data = parse(z.strictObject({ reason }), req.body);
     await rollback(models, parse(uuid, req.params.id), req.clerkUserId, data.reason);
     clearTiles();
     res.sendStatus(204);
   });
+
   router.get('/admin/signs', async (req, res) => {
     const q = parse(z.string().trim().max(255), req.query.q ?? '');
     const where = {};
@@ -128,6 +143,7 @@ module.exports = function operations({ models, users }) {
     }
     res.json(await ParkingSign.findAll({ where, order: [['street','ASC'],['id','ASC']], ...page(req) }));
   });
+
   router.patch('/admin/signs/:id', async (req, res) => {
     const id = parse(uuid, req.params.id);
     const { version, reason: why, ...fields } = parse(z.strictObject({
@@ -154,6 +170,7 @@ module.exports = function operations({ models, users }) {
     clearTiles();
     res.sendStatus(204);
   });
+
   router.get('/admin/users', async (req, res) => {
     const query = parse(z.string().trim().max(128), req.query.q ?? '');
     const result = await users.getUserList({ ...page(req), ...(query && { query }) });
@@ -168,6 +185,7 @@ module.exports = function operations({ models, users }) {
       cars: Number(counts.find(c => c.userId === local.find(l => l.clerkUserId === u.id)?.id)?.count || 0),
     })));
   });
+
   router.patch('/admin/users/:id', async (req, res) => {
     const id = parse(z.string().regex(/^user_[a-zA-Z0-9]+$/), req.params.id);
     const { action, reason: why } = parse(z.strictObject({ action: z.enum(['promote','demote','suspend','restore']), reason }), req.body);
@@ -177,6 +195,8 @@ module.exports = function operations({ models, users }) {
     if (admin && action !== 'demote') fail(409, 'Remove admin access before changing this account.');
     if (!admin && action === 'demote') fail(409, 'This user is not an admin.');
     if (target.banned && action === 'promote') fail(409, 'Restore the account first.');
+    // Clerk changes cannot join the database transaction. If only the request event exists,
+    // check the account in Clerk before retrying.
     await audit(req, 'user.' + action + '.requested', id, why);
     if (action === 'suspend') await users.banUser(id);
     if (action === 'restore') await users.unbanUser(id);
@@ -185,6 +205,7 @@ module.exports = function operations({ models, users }) {
     await audit(req, 'user.' + action + '.completed', id, why);
     res.sendStatus(204);
   });
+
   return router;
 };
 module.exports.reportBody = reportBody;

@@ -126,6 +126,7 @@ async function syncDatabase() {
   }
 
   await db.sync();
+  // Resolve nickname collisions after the user merge, which can bring two cars under one owner.
   await ensureCarNicknames();
 }
 

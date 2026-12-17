@@ -28,10 +28,12 @@ const Setting = db.define('AdminSetting', {
   key: { type: T.STRING, primaryKey: true }, enabled: T.BOOLEAN,
 });
 const day = () => new Date().toISOString().slice(0, 10);
+
 async function visit(actor, map = false) {
   await db.query('INSERT INTO "AppVisits" (actor, day, "mapLoads") VALUES ($1,$2,$3) ON CONFLICT (actor, day) DO ' +
     (map ? 'UPDATE SET "mapLoads" = "AppVisits"."mapLoads" + 1' : 'NOTHING'), { bind: [actor, day(), map ? 1 : 0] });
 }
+
 function incident(action, target, count = 1) {
   return Event.create({ actor: 'system', action, target, details: { count } }).catch(() => {});
 }

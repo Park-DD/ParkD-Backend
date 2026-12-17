@@ -32,6 +32,7 @@ async function start() {
   app.use(clerkMiddleware());
   app.use(cors());
   app.use(express.json({ limit: "32kb" }));
+
   app.use(parkingSignTilesRouter);
 
   app.get("/health", (req, res) => {
@@ -47,16 +48,20 @@ async function start() {
     req.clerkUserId = userId;
     next();
   });
+
   app.use("/api/admin/imports", require("./routes/adminImports")({
     getUser: id => require("@clerk/express").clerkClient.users.getUser(id),
     models: require("./models"),
   }));
+
   const models = require('./models');
   app.use('/api', require('./routes/operations')({ models, users: require('@clerk/express').clerkClient.users }));
+
   app.get('/api/parking-state', (req, res, next) => {
     void models.visit(req.clerkUserId).catch(() => {});
     next();
   });
+
   app.use("/api", parkingRouter);
 
   // Avoid logging exception details, which may contain request data or credentials.

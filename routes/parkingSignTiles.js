@@ -47,6 +47,7 @@ function getProjectedBounds(bounds) {
   };
 }
 
+// Include points just across tile boundaries so the renderer can draw partially visible badges.
 function getExpandedTileBounds(z, x, y) {
   const bounds = getTileBounds(z, x, y);
   const latitude = (bounds.north + bounds.south) / 2;
@@ -60,6 +61,8 @@ function getExpandedTileBounds(z, x, y) {
   };
 }
 
+// Group panels by geographic position for the badge. The detail route uses the chosen
+// panel's side of street when it loads the actual rules.
 function createFeatures(signs) {
   // Keep one point per physical sign location and include all of its regulatory panels.
   const groups = new Map();
