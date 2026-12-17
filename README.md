@@ -1,6 +1,16 @@
-# Parking API
+# ParkD parking API
 
 The Express API is the source of truth for parking data. It verifies Clerk session tokens and associates each record with the authenticated Clerk user.
+
+## Start here
+
+| Goal | Guide |
+| --- | --- |
+| Run the API against a development database | [Configuration](#configuration) |
+| Preview a CSV, publish a city or recover from an import error | [Parking sign imports](docs/IMPORTS.md) |
+| Trace a request, troubleshoot a reminder or review permissions | [API maintenance](docs/MAINTENANCE.md) |
+| Check request bodies and public sign endpoints | [API reference](#api) |
+| Run focused tests, including isolated PostgreSQL checks | [Verification by change](docs/MAINTENANCE.md#verification-by-change) |
 
 ## Project structure
 
@@ -9,11 +19,14 @@ The Express API is the source of truth for parking data. It verifies Clerk sessi
 - `routes/parking.js` implements authenticated car and parking operations.
 - `routes/parkingSignTiles.js` serves public vector tiles and parking-sign details.
 - `models/` defines the Sequelize tables, relationships, and compatibility sync.
-- `import-parking-signs.js` streams and imports the NYC sign CSV.
+- `routes/adminImports.js` manages admin uploads, preview jobs and approval.
+- `sign-profiles.js` matches source columns. `detect-city.js` estimates a US place for unfamiliar exports.
+- `stage-signs.js` validates rows. `import-parking-signs.js` writes accepted signs. `sign-history.js` captures rollback data.
+- `routes/operations.js` handles reports, dashboard queries, account actions and sign edits.
 - `parking-sign-classification.js` categorizes sign panels for map styling.
 - `test/` contains the Node test suite.
 
-The backend directory has its own `.gitignore`. Keep `.env`, `node_modules/`, and uploaded car photos out of commits.
+The backend directory has its own `.gitignore`. Keep `.env`, `node_modules/`, and local uploads out of commits.
 
 ## Configuration
 
@@ -63,13 +76,15 @@ Sequelize SQL output and dotenv startup tips are quiet by default. The CSV impor
 
 ## Import parking signs
 
+For the dashboard workflow, see [Publishing parking signs](docs/IMPORTS.md). The commands below run the CLI from the backend directory.
+
 Preview any UTF-8 parking sign CSV from the Backend directory. Use a new output directory each run.
 
 ```bash
 npm run import:parking-signs -- /path/to/signs.csv --preview --out ./preview
 ```
 
-ParkD matches the full header set and delimiter against JSON profiles in `sign-profiles/`. Header order can change. The NYC and Austin profiles are included. A new or ambiguous format writes `./preview.mapping.json` and stops before importing. Review suggested fields and fill in missing information once per source. Keep the original CSV unchanged.
+ParkD matches the full header set and delimiter against JSON profiles in `sign-profiles/`. Header order can change. NYC, Austin, Seattle and San Francisco profiles are included. A new or ambiguous format writes `./preview.mapping.json` and stops before importing. Review suggested fields and fill in missing information once per source. Keep the original CSV unchanged.
 
 - Set country (two-letter code), region, city, dataset, IANA timezone, and geographic bounds in west, south, east, north order. Use a unique dataset name per source.
 - Map `columns` from ParkD field names to exact source headers. Use x for longitude or easting and y for latitude or northing. Specify `EPSG:4326` for WGS84 degrees or the source's verified proj4 definition for projected coordinates. Set decimal to a period or comma. Delimiters supported are comma, semicolon, tab and pipe. Geometry-only feeds need point extraction first.
@@ -83,7 +98,7 @@ npm run import:parking-signs -- /path/to/signs.csv --profile ./preview.mapping.j
 
 Check report.json, profile.json, signs.csv, catalog.csv and excluded.csv. Ignore partial output after errors. Source row numbers count logical records including the header, skipping blank lines. Fingerprints identify exact source content within a jurisdiction and dataset, not a permanent asset across edits. Preserve the original file for unmapped fields. Treat output as untrusted text when opening in spreadsheet software.
 
-Only the built-in NYC profile can write to PostgreSQL because live map queries use NYC coordinates. Other profiles always generate previews. For live NYC import omit `--preview` as below. This also creates a timestamped preview alongside the CSV unless you specify `--out`.
+The CLI only publishes the built-in NYC profile. Use the admin dashboard to publish additional US sources. For live NYC import omit `--preview` as below. This also creates a timestamped preview alongside the CSV unless you specify `--out`.
 
 ```bash
 npm run import:parking-signs -- /path/to/Parking_Regulation_Locations_and_Signs.csv
@@ -105,12 +120,12 @@ The reminder parser supports simple NYC alternate-side street-cleaning schedules
 
 - A `User` has many `Car` records. The Clerk user ID is stored as `clerkUserId`.
 - A `Car` has at most one current `ParkingSpot`.
-- A `ParkingSpot` stores the parked coordinates and time; its `parkingSignId` is optional for private or off-street parking.
-- `ParkingSign` rows store imported NYC sign records and their geographic coordinates and side of street. A parking spot can reference one sign row; nearby panels at that same location are returned together.
+- A `ParkingSpot` stores coordinates, parking time, an optional note and a reminder preference. A spot can omit `parkingSignId`.
+- `ParkingSign` rows store imported sign records and their geographic coordinates and side of street. A parking spot can reference one sign row; nearby panels at that same location are returned together.
 
 ## API
 
-User-specific `/api` endpoints require a valid Clerk bearer token. Public NYC sign data is available without a token.
+User-specific `/api` endpoints require a valid Clerk bearer token. Published sign data is available without a token.
 
 Write endpoints validate their request bodies and reject unknown fields, including fields inside `location`. Schema errors return `400` with an `error` summary and a `details` array. Each entry has a `field` path and a `message`.
 
@@ -137,11 +152,17 @@ Write endpoints validate their request bodies and reject unknown fields, includi
 
 ## Profile admin dashboard
 
+The [admin import guide](docs/IMPORTS.md) includes a preview-only exercise, field mappings and failure recovery.
+
 Set the Clerk user's **public metadata** to include `{"role":"admin"}` in the same Clerk instance used by the app and API. Preserve unrelated metadata. Refresh the signed-in user or sign in again. The app shows **My profile → Admin dashboard** for this exact value. Organization roles and user-editable metadata do not grant access. The API reloads the Clerk user for each request and scopes each upload to its creator.
 
-Install the updated frontend dependencies and rebuild existing native development clients for Expo Document Picker. Restart the API. Choose a UTF-8 CSV up to 512 MiB. The reverse proxy and host must also support that upload size and duration. Check inferred headers, timezone, coordinate system and bounds. Review counts and up to five standardized examples. Only the built-in, unmodified NYC profile can publish. The final confirmation upserts the accepted rows in one database transaction. Existing rows absent from the file are retained. Custom mappings can be saved after a successful preview with accepted signs. Saved mappings are per Clerk user, delimiter and header set. Recheck the jurisdiction when different cities share headers.
+Install the updated frontend dependencies and rebuild existing native development clients for Expo Document Picker. Restart the API. Choose a UTF-8 CSV up to 512 MiB. The reverse proxy and host must also support that upload size and duration. The admin uploader recognizes known exports and estimates other US cities from up to 500 sampled rows with longitude and latitude. The offline directory in `us-places.txt.gz` is the gzip-compressed text file from the [US Census 2025 national places gazetteer](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip). Census internal points and land area provide approximate locations, not legal boundaries. Time zones come from tz-lookup. Upload one city at a time. Verify the proposed city, accepted counts, sample pins and mapping. Use Edit mapping for unresolved columns, projections, incorrect estimates or custom parking codes. Mixed inventories use a keyword and code filter. Only disable it for parking-only sources.
 
-Run this implementation on a single persistent API instance. Mapping files live under `uploads/import-mappings`. The server keeps up to eight jobs in memory and stages files in temporary directories. Idle jobs expire at the hourly check after upload. Restarting the process loses job state and may leave temporary files. Keep the screen open for progress. Closing the page does not cancel publication. Large imports need disk space for both input and output and memory for the deduplication index. Before scaling to multiple instances, use shared storage and a durable job queue.
+After approval, publication upserts the accepted rows in a transaction. Keep the city and dataset ID consistent across versions, and use different dataset IDs for distinct sources in the same city. Unique source IDs track edits. Missing or shared IDs use full-row fingerprints, so changes can create additional panels. Rows absent from a later file are retained. The original NYC profile preserves legacy IDs and requires an unchanged mapping. Other US sources display on the map but do not use the NYC reminder calendar. Map tiles and nearby queries use indexed WGS84 coordinates.
+
+Deploy the updated client and API once, including `us-places.txt.gz` and the production dependencies. Normal startup sync adds the geographic index and SignMappings table. Allow time for index creation on large installations. New city uploads need no deployment. Custom mappings are stored in PostgreSQL on save or publication, scoped to the admin, inferred dataset, delimiter and headers. When inference fails, check any saved mapping before proceeding. Existing local mapping files are not migrated automatically.
+
+Run this implementation on a single persistent API instance. The server keeps up to eight jobs in memory and stages files in temporary directories. Idle jobs expire at the hourly check after upload. Restarting the process loses job state and may leave temporary files. Keep the screen open for progress. Closing the page does not cancel publication. Large imports need disk space for both input and output and memory for the deduplication index. Before scaling to multiple instances, use shared storage and a durable job queue.
 
 ## Admin operations
 
@@ -150,6 +171,6 @@ Restart the API after updating. The normal startup sync creates the operations t
 - Reports refer to a public sign or an explicitly shared missing-sign pin. The review queue omits the reporter identifier. Approval records a review decision. Public rules change only through a separate edit or import. A review flag alone does not hide a sign.
 - Active counts use distinct authenticated IDs that loaded parking state or the web map on a UTC day. The 30-day window includes today. Counts start when this code is deployed. Web map starts are client-reported and exclude editor maps. They are not billing data.
 - Reminder counts use retained delivery records and recorded failed attempts. System health shows current API uptime and database reachability on a successful overview request. The error feed records route templates and event counts without request bodies.
-- NYC publications from the dashboard or CLI capture before-images in PostgreSQL, including new-row markers. Allow additional storage for each batch. Imports made before this release cannot be rolled back. Roll back in reverse publishing order. A changed or missing row, an incomplete snapshot or a saved spot using a newly inserted sign prevents rollback. Imports serialize sign writes. Rollback also blocks parking spot writes during verification and restore. Large operations can outlast the browser request. Refresh history before retrying.
-- Borough search uses the original CSV borough field on new imports. Existing rows need a reimport or an edit to populate it. Sign detail and tile responses may remain cached for a minute.
-- Run `npm test` for unit tests. In PowerShell, `$env:PARKD_TEST_LOCAL='1'` enables the PostgreSQL integration test with a localhost DATABASE_URL. The test uses its own randomly named schema, then drops it. Clerk writes are simulated.
+- Publications from the dashboard or CLI capture before-images in PostgreSQL, including new-row markers. Allow additional storage for each batch. Imports made before this release cannot be rolled back. Roll back in reverse publishing order. A changed or missing row, an incomplete snapshot or a saved spot using a newly inserted sign prevents rollback. Imports serialize sign writes. Rollback also blocks parking spot writes during verification and restore. Large operations can outlast the browser request. Refresh history before retrying.
+- The borough field holds the original borough for NYC and the city and state for other published US sources. Existing rows need a reimport or an edit to populate it. Sign detail and tile responses may remain cached for a minute.
+- Run `npm test` for unit tests. In PowerShell, `$env:PARKD_TEST_LOCAL='1'` enables PostgreSQL integration tests with a localhost DATABASE_URL. Each database test creates and drops its own randomly named schema. Clerk writes are simulated.
