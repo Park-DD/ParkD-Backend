@@ -7,6 +7,7 @@ const proj4 = require('proj4');
 // Seattle SDOT exports Washington North coordinates in US survey feet.
 proj4.defs('EPSG:2926', '+proj=lcc +lat_0=47 +lon_0=-120.833333333333 +lat_1=48.7333333333333 +lat_2=47.5 +x_0=500000.0001016 +y_0=0 +ellps=GRS80 +towgs84=-0.991,1.9072,0.5129,-1.25033e-07,-4.6785e-08,-5.6529e-08,0 +units=us-ft +no_defs');
 const {validate,checkHeaders} = require('./sign-profiles');
+const { cityParser } = require('./city-panels');
 const { normalize } = require('./parking-rule');
 const nyc = require('./sign-profiles/nyc.json');
 const clean = value => value.trim().replace(/\s+/g, ' ');
@@ -33,10 +34,10 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
   catch { throw Object.assign(new Error('Unsupported coordinate system'), { code: 'INVALID_CRS' }); }
   const [west,south,east,north] = profile.bounds;
   const scope = [profile.country,profile.region,profile.city,profile.dataset];
-  let schema;
+  let schema, parsePanel;
   fs.mkdirSync(dir);
   const seen = new Set(), catalog = new Map(), codes = new Map();
-  const report = { rows: 0, staged: 0, unresolved: 0, excluded: {} };
+  const report = { rows: 0, staged: 0, unresolved: 0, classifiedOnly: 0, excluded: {} };
   const review = fs.openSync(path.join(dir, 'excluded.csv'), 'wx');
   try {
     await pipeline(fs.createReadStream(input), parse({
@@ -47,6 +48,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
       relax_quotes: sdot,
       columns(headers) {
         checkHeaders(headers,profile);
+        parsePanel = cityParser(profile, headers);
         schema = [...headers].sort();
         fs.writeSync(review, csv(['source_row','reason',...schema]));
         return headers;
@@ -104,16 +106,18 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
           codes.set(code, (codes.get(code) || 0) + 1);
         }
         catalog.get(key).count++;
-        const category = !profile.reviewOnly && code && Object.hasOwn(profile.categories || {},code)
+        const panel = parsePanel?.(r);
+        const category = panel ? panel.category || 'UNKNOWN' : !profile.reviewOnly && code && Object.hasOwn(profile.categories || {},code)
           ? profile.categories[code] : 'UNKNOWN';
-        const rule = normalize(description, profile.timezone, profile.dataset);
+        const rule = panel ? panel.rule || null : normalize(description, profile.timezone, profile.dataset);
+        if (panel?.category && !rule) report.classifiedOnly++;
         const sourceSchedule = sdot ? {
           startDay:r.STARTDAY, endDay:r.ENDDAY, startTime:r.STARTTIME, endTime:r.ENDTIME,
         } : null;
         if (!rule) {
           report.unresolved++;
           if (reviewRows && reviewRows.length < 10) {
-            reviewRows.push({ source_row: row, description, sign_code: code, fingerprint: id });
+            reviewRows.push({ source_row: row, description, sign_code: code, category, fingerprint: id });
           }
         }
         if (previewRows && previewRows.length < 5) {
@@ -128,7 +132,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
           ...Object.fromEntries(nyc.headers.map(k => [k,r[k].trim()])),sign_x_coord:coords[0],sign_y_coord:coords[1]
         }) : '';
         yield csv([...scope,profile.timezone,row,id,get('source_id').trim(),
-          ...['street','from_street','to_street','side','arrow','facing'].map(k => clean(get(k))),
+          ...['street','from_street','to_street','side'].map(k => clean(get(k))),panel?.arrow || clean(get('arrow')),clean(get('facing')),
           lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,rule ? 'parsed' : 'unknown',JSON.stringify(rule),JSON.stringify(sourceSchedule),...coords,legacy,clean(r.borough || '')]);
       }
       if (!report.rows) throw Error('No sign records found');
