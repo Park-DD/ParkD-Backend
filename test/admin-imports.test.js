@@ -117,6 +117,32 @@ test('draft mapping is reusable and excludes duplicate panels',async t=>{
   assert.equal(writes.length,0);
 });
 
+test('Seattle review retains raw days and times through approval without publishing an inferred ban', async t => {
+  const {upload,call,wait,writes} = setup(t);
+  const {headers} = require('../sign-profiles/seattle.json');
+  const row = {COMPKEY:'901',SIGNTYPE:'R7-NP',CATEGORY:'PNP',CATEGORYDESCR:'No Parking, but "standing" allowed',
+    CUSTOM:'N',STARTDAY:'1',ENDDAY:'7',STARTTIME:'0',ENDTIME:'2359',x:'1273941.539',y:'203832.127'};
+  const values = headers.map(k => '"' + (row[k] || '').replaceAll('"','""') + '"');
+  const job = await upload([headers.join(','),values.join(','),values.join(',')].join('\n'));
+  const url = '/'+job.id;
+  await call(url+'/preview',{profile:job.profile});
+  const preview = await wait(url);
+  assert.equal(preview.report.excluded.exact_duplicate,1);
+  assert.equal(preview.report.classifiedOnly,1);
+  assert.equal(preview.report.unresolved,1);
+  assert.equal(preview.review[0].sourceSchedule.reason,'check_weekday_codes');
+  await call(url+'/approve',{});
+  assert.equal((await wait(url)).state,'published');
+  assert.equal(writes.length,1);
+  const [sign] = writes;
+  assert.equal(sign.rule,null);
+  assert.equal(sign.provenance.category,'NO_PARKING');
+  assert.equal(sign.provenance.sourceSchedule.endDay,'7');
+  assert.equal(sign.provenance.sourceSchedule.endTime,'2359');
+  const { publicRule, getRestrictionType } = require('../parking-sign-classification');
+  assert.equal(getRestrictionType([{description:sign.description,...publicRule(sign)}]),'unknown');
+});
+
 test('Seattle SDOT CSV fills source details and previews projected coordinates', async t => {
   const {upload,call,wait} = setup(t);
   const headers = 'OBJECTID,COMPKEY,COMPTYPE,SEGKEY,ELMNTKEY,DISTANCE,WIDTH,UNITID,UNITTYPE,SIGNTYPE,STANDARDTEXT,CATEGORY,CATEGORYDESCR,UNITDESC,FACING,SUPPORT,SUPPORTDESCR,COLOR1,SIGNSZ,REFLECTIVEYN,FIELDNOTES,CUSTOM,CUSTOMTEXT,STARTDAY,ENDDAY,STARTTIME,ENDTIME,SE_ANNO_CAD_DATA,x,y';
