@@ -71,7 +71,7 @@ function getReminderDeadline(sign, panels, now = new Date()) {
   // An unresolved panel on the same side can qualify the others. Never reparse
   // a rejected suggestion or an edited panel as a legacy NYC sign.
   if ([sign, ...sameSide].some(panel => panel.flag || panel.sourceId?.startsWith('csv:us:') ||
-      (panel.provenance && !panel.rule) || (panel.rule && panel.rule.timezone !== newYork))) {
+      (panel.provenance && !panel.rule) || (panel.rule && (panel.rule.weeksOfMonth || panel.rule.timezone !== newYork)))) {
     return { status: "unavailable" };
   }
   const cleaningPanels = sameSide.filter(panel => panel.rule
