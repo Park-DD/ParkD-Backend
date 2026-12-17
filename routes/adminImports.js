@@ -26,7 +26,7 @@ function previewError(error) {
   return 'Preview failed' + line + '. Check the file format and source mapping.';
 }
 
-module.exports = function adminImports({ getUser, models,
+module.exports = function adminImports({ getUser, models, provider, budgetCents = 0,
   track = require('../sign-history').publishTracked, invalidate = () => require('./parkingSignTiles').clearTiles(),
   mappingDir = path.join(__dirname, '../uploads/import-mappings') }) {
   const router = express.Router();
@@ -116,7 +116,7 @@ module.exports = function adminImports({ getUser, models,
 
   router.get('/:id', ({ job }, res) => {
     const { state, error, report, rows, live } = job;
-    res.json({ state, error, report, rows, live });
+    res.json({ state, error, report, rows, live, review: job.review });
   });
 
   router.delete('/:id', ({ job }, res) => {
@@ -148,11 +148,15 @@ module.exports = function adminImports({ getUser, models,
     if (job.output) fs.rm(job.output, { recursive: true, force: true }, () => {});
     job.output = output;
     job.file = path.join(output, 'signs.csv');
-    const rows = [];
+    const rows = [], review = [];
+    job.review = [];
+    job.budget ??= { remaining: budgetCents };
     // A shared ID can represent several panels on a pole. Staging discovers those collisions
     // across the entire file before the publisher splits the accepted rows into batches.
     job.repeatedIds = job.live && !legacy ? new Set() : null;
-    stage(job.input, output, mapping, rows, job.repeatedIds).then(report => {
+    stage(job.input, output, mapping, rows, job.repeatedIds, review).then(async report => {
+      if (job.live) await require('../rule-review').suggest(review, mapping.timezone, provider, job.budget);
+      job.review = review;
       job.rows = rows;
       job.report = report;
       job.mapping = mapping;
@@ -172,15 +176,23 @@ module.exports = function adminImports({ getUser, models,
 
   // Publish exactly the file produced by the last successful preview. Claim the job before
   // starting the transaction so a second click cannot publish the same preview twice.
-  router.post('/:id/approve', ({ job }, res) => {
+  router.post('/:id/approve', ({ job, body }, res) => {
     if (job.state !== 'ready' || !job.live || !job.report.staged)
       return res.status(409).json({ error: 'Review a nonempty US parking sign preview before publishing.' });
+    const tokens = body?.accepted ?? [];
+    if (!Array.isArray(tokens) || tokens.length > job.review.length) return res.sendStatus(400);
+    const approved = new Map();
+    for (const token of tokens) {
+      const row = job.review.find(item => item.proposal && item.token === token);
+      if (!row || approved.has(row.fingerprint)) return res.sendStatus(409);
+      approved.set(row.fingerprint, row.proposal);
+    }
     job.state = 'publishing';
     track(models, job.owner, async (transaction, snapshot) => {
-      const count = await publish(job.file, models, transaction, snapshot, job.repeatedIds);
+      const count = await publish(job.file, models, transaction, snapshot, job.repeatedIds, approved);
       if (!job.recognized) await saveMapping(job, transaction);
       return count;
-    }).then(() => {
+    }, Array.from(approved, ([fingerprint, rule]) => ({ fingerprint, rule }))).then(() => {
       invalidate();
       job.state = 'published';
     }).catch(() => {

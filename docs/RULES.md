@@ -1,5 +1,7 @@
 # Rule rollout
 
+The admin router accepts an injected provider with predict(text, { signal, maxCents }) and a positive integer maxCents per request. Set budgetCents per upload. Defaults are disabled. Only the first ten unresolved panels are sampled, with at most two attempts each. No provider receives coordinates or raw rows. Review data handling, per-account limits and contract pricing before enabling any live adapter. Approval accepts current server-generated tokens only. Unselected suggestions expire with the job. Publication logs approved fingerprints and rules with the actor and batch.
+
 Audit at 0225b04 and client 7c4e3ca. Neither checkout included PARKD_ROADMAP.md or CI workflows. Follow the supplied implementation order. Austin and SF mix parking and unrelated assets. Seattle uses projected feet and separate schedule fields. Keep unsupported formats unresolved. Existing staging hashes full rows, keeps separate panels and excludes exact duplicates. Reuse its identity and reporting, the admin publication transaction, snapshot rollback, current spot per car and email delivery ledger.
 
 Startup adds nullable rule and provenance JSONB columns. Existing rows keep their original text. A null rule on a new import means unresolved. Schedule days run Sunday 0 through Saturday 6. End before start crosses midnight. Verify with npm test and the opt-in database checks in MAINTENANCE.md. PARKD_TEST_MIGRATION=1 additionally needs a disposable localhost role with CREATEDB. It exercises fresh sync, a populated upgrade and rollback of a legacy batch.

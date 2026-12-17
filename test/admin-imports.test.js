@@ -8,7 +8,7 @@ const router = require('../routes/adminImports');
 const request = require('../test-support/http-request');
 const nyc = require('../sign-profiles/nyc.json');
 
-function setup(t) {
+function setup(t, options = {}) {
   const app = express();
   const mappingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mapping-'));
   t.after(() => fs.rmSync(mappingDir, {recursive:true, force:true}));
@@ -16,7 +16,7 @@ function setup(t) {
   app.use(express.json());
   app.use((req, res, next) => { req.clerkUserId = req.headers.owner; next(); });
   app.use(router({
-    mappingDir,
+    mappingDir, ...options,
     track: (models, actor, publish) => models.db.transaction(tx => publish(tx, async () => {})),
     invalidate() {},
     getUser: async id => ({publicMetadata:{role: id === 'ordinary' ? 'member' : 'admin'}}),
@@ -47,6 +47,34 @@ function setup(t) {
   }
   return {upload,call,wait,writes};
 }
+
+test('only explicit current suggestions publish, even when the provider fails or returns extra fields', async t => {
+  let calls = 0;
+  const rule = { type: 'no_parking', days: [1], startMinutes: 60, endMinutes: 120 };
+  const {upload,call,wait,writes} = setup(t, { budgetCents: 5, provider: {
+    maxCents: 1, predict(text) {
+      calls++;
+      if (text.endsWith('C')) throw Error('offline');
+      return text.endsWith('D') ? {...rule, approved:true} : rule;
+    },
+  } });
+  const job = await upload('longitude,latitude,legend\n' +
+    [...'ABCDE'].map(c => '-97,30,NO PARKING '+c).join('\n'));
+  const url = '/'+job.id;
+  const profile = {...job.profile,country:'US',region:'TX',city:'Test',dataset:'example',
+    timezone:'America/Chicago',crs:'EPSG:4326',bounds:[-98,29,-96,31]};
+  await call(url+'/preview',{profile});
+  const {review} = await wait(url);
+  assert.equal(calls,5);
+  assert.equal(review[2].error,'Provider unavailable');
+  assert.equal(review[3].error,'Invalid proposal');
+  assert.equal(review[4].proposal,undefined);
+  assert.equal((await call(url+'/approve',{accepted:['stale']})).status,409);
+  assert.equal(writes.length,0);
+  await call(url+'/approve',{accepted:[review[0].token]});
+  assert.equal((await wait(url)).state,'published');
+  assert.deepEqual(writes.map(w=>w.rule),[{...rule,timezone:profile.timezone},null,null,null,null]);
+});
 
 test('admin check, ownership, exact NYC mapping and one-time approval',async t => {
   const {upload,call,wait,writes} = setup(t);

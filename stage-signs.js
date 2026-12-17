@@ -21,7 +21,7 @@ function parkingPanel(row, code, description) {
 
 // Write normalized signs and excluded rows separately. The optional repeatedIds set is
 // both the switch for additional US publication checks and an output consumed by publish().
-async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
+async function stage(input, dir, profile = nyc, previewRows, repeatedIds, reviewRows) {
   const publishingUS = !!repeatedIds;
   const seattle = require('./sign-profiles/seattle.json');
   const sdot = profile.dataset === seattle.dataset && profile.headers?.length === seattle.headers.length &&
@@ -107,7 +107,12 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
         const category = !profile.reviewOnly && code && Object.hasOwn(profile.categories || {},code)
           ? profile.categories[code] : 'UNKNOWN';
         const rule = normalize(description, profile.timezone);
-        if (!rule) report.unresolved++;
+        if (!rule) {
+          report.unresolved++;
+          if (reviewRows && reviewRows.length < 10) {
+            reviewRows.push({ source_row: row, description, sign_code: code, fingerprint: id });
+          }
+        }
         if (previewRows && previewRows.length < 5) {
           previewRows.push({
             source_row: row, sign_code: code, description, category, rule,

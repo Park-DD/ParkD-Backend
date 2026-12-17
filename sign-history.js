@@ -1,6 +1,6 @@
 // Keep before-images only for rows touched by the import. PostgreSQL serializes
 // writers while allowing readers to use the previous committed dataset.
-async function publishTracked(models, actor, publish) {
+async function publishTracked(models, actor, publish, approvals = []) {
   const { db, Import, Event } = models;
   return db.transaction(async transaction => {
     const query = (sql, bind) => db.query(sql, { transaction, bind });
@@ -19,7 +19,7 @@ async function publishTracked(models, actor, publish) {
     }
     await run.update({ count: count.rowCount }, { transaction });
     await Event.create({ actor, action: 'import.published', target: run.id,
-      details: { count: run.count } }, { transaction });
+      details: { count: run.count, approvals } }, { transaction });
     return run;
   });
 }
