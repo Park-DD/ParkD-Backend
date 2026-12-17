@@ -1,5 +1,7 @@
 # Rule rollout
 
+Reminders reuse the current spot, opt-in and email ledger. Only NYC street cleaning with a supported suspension calendar is eligible. Overnight starts use the posted start day. A corrected deadline can generate a new email. Flagged or unresolved imported panels on the same side suppress precise reminders. The worker rechecks current data each pass. No new location history is collected.
+
 The admin router accepts an injected provider with predict(text, { signal, maxCents }) and a positive integer maxCents per request. Set budgetCents per upload. Defaults are disabled. Only the first ten unresolved panels are sampled, with at most two attempts each. No provider receives coordinates or raw rows. Review data handling, per-account limits and contract pricing before enabling any live adapter. Approval accepts current server-generated tokens only. Unselected suggestions expire with the job. Publication logs approved fingerprints and rules with the actor and batch.
 
 Audit at 0225b04 and client 7c4e3ca. Neither checkout included PARKD_ROADMAP.md or CI workflows. Follow the supplied implementation order. Austin and SF mix parking and unrelated assets. Seattle uses projected feet and separate schedule fields. Keep unsupported formats unresolved. Existing staging hashes full rows, keeps separate panels and excludes exact duplicates. Reuse its identity and reporting, the admin publication transaction, snapshot rollback, current spot per car and email delivery ledger.

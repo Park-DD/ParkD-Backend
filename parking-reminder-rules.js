@@ -68,14 +68,27 @@ function getReminderDeadline(sign, panels, now = new Date()) {
   const { date, weekday, afterSeven } = reminderWindow(now);
   const calendar = suspensionCalendars[date.slice(0, 4)];
   const sameSide = panels.filter(panel => panel.sideOfStreet === sign.sideOfStreet);
-  const cleaningPanels = sameSide.filter(panel => streetCleaning.test((panel.description || "").toUpperCase()));
-  const rules = cleaningPanels.map(panel => parseStreetCleaning(panel.description));
+  // An unresolved panel on the same side can qualify the others. Never reparse
+  // a rejected suggestion or an edited panel as a legacy NYC sign.
+  if ([sign, ...sameSide].some(panel => panel.flag || panel.sourceId?.startsWith('csv:us:') ||
+      (panel.provenance && !panel.rule) || (panel.rule && panel.rule.timezone !== newYork))) {
+    return { status: "unavailable" };
+  }
+  const cleaningPanels = sameSide.filter(panel => panel.rule
+    ? panel.rule.type === 'street_cleaning'
+    : streetCleaning.test((panel.description || "").toUpperCase()));
+  const rules = cleaningPanels.map(panel => panel.rule || parseStreetCleaning(panel.description));
   if (!sign.sideOfStreet || !calendar || !rules.length || rules.some(rule => !rule)) {
     return { status: "unavailable" };
   }
   if (weekday === 0 || calendar.has(date.slice(5)) || (process.env.NYC_ASP_EXTRA_SUSPENSIONS || "").split(/[,\s]+/).includes(date)) {
     return { status: "none" };
   }
+  // A window belongs to its start date, even when it ends tomorrow.
+  if (rules.some(rule => !Array.isArray(rule.days) || !rule.days.length ||
+      !Number.isInteger(rule.startMinutes) || rule.startMinutes < 0 || rule.startMinutes >= 1440 ||
+      !Number.isInteger(rule.endMinutes) || rule.endMinutes < 0 || rule.endMinutes > 1440 ||
+      rule.startMinutes === rule.endMinutes)) return { status: "unavailable" };
   const starts = rules.filter(rule => rule.days.includes(weekday)).map(rule => rule.startMinutes);
   if (!starts.length) {
     return { status: "none" };

@@ -30,7 +30,11 @@ async function deliverForCar(carId, now, getAddress, send) {
     const panels = await ParkingSign.findAll({
       where: { signX: spot.sign.signX, signY: spot.sign.signY, sideOfStreet: spot.sign.sideOfStreet },
       transaction,
+      lock: transaction.LOCK?.SHARE,
     });
+    // A concurrent sign correction may have moved the linked panel since
+    // the spot read. Re-evaluate on the next pass instead of using stale text.
+    if (spot.sign.id && !panels.some(panel => panel.id === spot.sign.id)) return false;
     const deadline = getReminderDeadline(spot.sign, panels.length ? panels : [spot.sign], now);
     if (deadline.status !== "upcoming") return false;
 
