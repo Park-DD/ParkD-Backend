@@ -38,7 +38,9 @@ async function rollback(models, id, actor, reason) {
     // An inserted sign has no previous row to restore. Deleting it would break any spot
     // linked since publication, so reject the whole rollback if one such link exists.
     const [[check]] = await query(`SELECT count(*) AS total,
-      bool_or(s.id IS NULL OR h.digest IS DISTINCT FROM md5(to_jsonb(s)::text)) AS changed,
+      bool_or(s.id IS NULL OR h.digest IS DISTINCT FROM md5(to_jsonb(s)::text)
+        AND (s.rule IS NOT NULL OR s.provenance IS NOT NULL OR
+          h.digest IS DISTINCT FROM md5((to_jsonb(s) - 'rule' - 'provenance')::text))) AS changed,
       bool_or(h.previous IS NULL AND EXISTS (SELECT 1 FROM "ParkingSpots" p WHERE p."parkingSignId"=s.id)) AS linked
       FROM "SignSnapshots" h LEFT JOIN "ParkingSigns" s USING ("sourceId") WHERE h."importId"=$1`);
     if (!run.count || Number(check.total) !== run.count || check.changed) conflict('Snapshot incomplete or signs changed after import.');
@@ -46,7 +48,7 @@ async function rollback(models, id, actor, reason) {
     await query(`DELETE FROM "ParkingSigns" s USING "SignSnapshots" h
       WHERE h."importId"=$1 AND h.previous IS NULL AND s."sourceId"=h."sourceId"`);
     const columns = ['street','fromStreet','toStreet','sideOfStreet','borough','signCode','description',
-      'signX','signY','latitude','longitude','updatedAt'].map(k => '"' + k + '"').join(',');
+      'rule','provenance','signX','signY','latitude','longitude','updatedAt'].map(k => '"' + k + '"').join(',');
     await query(`UPDATE "ParkingSigns" s SET (${columns}) =
       (SELECT ${columns} FROM jsonb_populate_record(NULL::"ParkingSigns", h.previous))
       FROM "SignSnapshots" h WHERE h."importId"=$1 AND h.previous IS NOT NULL AND s."sourceId"=h."sourceId"`);

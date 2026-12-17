@@ -30,7 +30,7 @@ function minutesOfDay(time, meridiem) {
   return (hour % 12 + (meridiem === "PM" ? 12 : 0)) * 60 + minute;
 }
 
-function parseStreetCleaning(description) {
+function parseStreetCleaning(description, allowOvernight = false) {
   const text = (description || "").toUpperCase().replace(/\s+/g, " ").trim();
   if (!startOfRule.test(text)) {
     return null;
@@ -46,11 +46,12 @@ function parseStreetCleaning(description) {
     : [last[5], ...last.slice(1, 5)];
   const startMinutes = minutesOfDay(start, startMeridiem || endMeridiem);
   const endMinutes = minutesOfDay(end, endMeridiem);
-  if (!Number.isFinite(startMinutes) || !Number.isFinite(endMinutes) || startMinutes >= endMinutes) {
+  if (!Number.isFinite(startMinutes) || !Number.isFinite(endMinutes) || startMinutes === endMinutes ||
+      (startMinutes > endMinutes && (!allowOvernight || !startMeridiem))) {
     return null;
   }
   const dayTokens = days.split(/[,/& ]+/).filter(token => token !== "AND");
-  return { days: dayTokens.map(token => dayPatterns.get(token)), startMinutes };
+  return { days: dayTokens.map(token => dayPatterns.get(token)), startMinutes, endMinutes };
 }
 
 function reminderWindow(now = new Date()) {
@@ -84,4 +85,4 @@ function getReminderDeadline(sign, panels, now = new Date()) {
   return { status: "upcoming", date, time, afterSeven };
 }
 
-module.exports = { getReminderDeadline, reminderWindow };
+module.exports = { parseStreetCleaning, getReminderDeadline, reminderWindow };

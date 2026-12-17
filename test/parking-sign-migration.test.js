@@ -31,5 +31,5 @@ test('startup upgrades existing parking signs once and preserves existing column
   t.mock.method(db, 'transaction', async () => {});
   await syncDatabase();
   await syncDatabase();
-  assert.deepEqual(added, ['borough', 'flag']);
+  assert.deepEqual(added, ['borough', 'flag', 'rule', 'provenance']);
 });

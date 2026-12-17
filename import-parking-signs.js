@@ -13,7 +13,7 @@ const updateColumns = [
   "toStreet",
   "sideOfStreet",
   "signCode",
-  "description",
+  "description", "rule", "provenance",
   "signX",
   "signY",
   "latitude",
@@ -46,7 +46,14 @@ async function publish(file, models, transaction, snapshot, repeatedIds) {
     const sourceId = r.legacy_source_id || 'csv:us:' + createHash('sha256').update(JSON.stringify([
       r.country, r.region, r.city, r.dataset, identity,
     ])).digest('hex');
+    const rule = JSON.parse(r.rule || 'null');
     batch.push({
+      rule,
+      provenance: {
+        country: r.country, region: r.region, city: r.city, dataset: r.dataset,
+        timezone: r.timezone, row: r.source_row, asset: r.source_id, fingerprint: r.panel_fingerprint,
+        original: r.raw_description, arrow: r.arrow, facing: r.facing, method: rule ? 'parser-v1' : 'unknown',
+      },
       sourceId, borough: legacy ? r.borough || null : r.city + ', ' + r.region, street:r.street, fromStreet:r.from_street || null,
       toStreet:r.to_street || null, sideOfStreet:r.side || null, signCode:r.sign_code || null,
       description:r.description || null, signX:Number(legacy ? r.source_x : r.longitude), signY:Number(legacy ? r.source_y : r.latitude),
