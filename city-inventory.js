@@ -1,14 +1,25 @@
 const fs = require('node:fs');
+const austin = require('./sign-profiles/austin.json');
 const seattle = require('./sign-profiles/seattle.json');
 
 // Only operator-provided local snapshots are read. Uploads never trigger a lookup.
 function inventory(profile) {
-  const file = profile.dataset === seattle.dataset && process.env.PARKD_SEATTLE_INVENTORY;
+  const file = profile.dataset === austin.dataset ? process.env.PARKD_AUSTIN_INVENTORY :
+    profile.dataset === seattle.dataset && process.env.PARKD_SEATTLE_INVENTORY;
   if (!file) return null;
   const snapshot = JSON.parse(fs.readFileSync(file,'utf8'));
   const age = Date.now() - Date.parse(snapshot.fetchedAt);
   if (snapshot.dataset !== profile.dataset || !Number.isFinite(age) || age < 0 || age > 86400000)
     throw Error('Refresh city inventory before staging');
+  if (profile.dataset === austin.dataset) {
+    const zones = new Map();
+    for (const zone of snapshot.zones) {
+      if (!zones.has(zone.SEGMENT_ID)) zones.set(zone.SEGMENT_ID,[]);
+      zones.get(zone.SEGMENT_ID).push(zone);
+    }
+    return { fetchedAt:snapshot.fetchedAt, signs:unique(snapshot.signs,'SIGN_ASSET_ID'),
+      locations:unique(snapshot.locations,'ASSET_LOCATION_ID'), zones };
+  }
   return { fetchedAt:snapshot.fetchedAt, signs:unique(snapshot.signs,'COMPKEY') };
 }
 
