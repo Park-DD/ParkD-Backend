@@ -23,6 +23,7 @@ function parkingPanel(row, code, description) {
 // Write normalized signs and excluded rows separately. The optional repeatedIds set is
 // both the switch for additional US publication checks and an output consumed by publish().
 async function stage(input, dir, profile = nyc, previewRows, repeatedIds, reviewRows) {
+  const snapshot = require('./city-inventory').inventory(profile);
   const publishingUS = !!repeatedIds;
   const seattle = require('./sign-profiles/seattle.json');
   const sdot = profile.dataset === seattle.dataset && profile.headers?.length === seattle.headers.length &&
@@ -48,7 +49,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
       relax_quotes: sdot,
       columns(headers) {
         checkHeaders(headers,profile);
-        parsePanel = cityParser(profile, headers);
+        parsePanel = cityParser(profile, headers, snapshot);
         schema = [...headers].sort();
         fs.writeSync(review, csv(['source_row','reason',...schema]));
         return headers;
@@ -112,7 +113,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         const rule = panel ? panel.rule || null : normalize(description, profile.timezone, profile.dataset);
         if (panel?.category && !rule) report.classifiedOnly++;
         const sourceSchedule = sdot ? {
-          reason:panel?.reason, clock:panel?.clock,
+          evidence:panel?.evidence, reason:panel?.reason, clock:panel?.clock,
           startDay:r.STARTDAY, endDay:r.ENDDAY, startTime:r.STARTTIME, endTime:r.ENDTIME,
         } : null;
         if (!rule) {
