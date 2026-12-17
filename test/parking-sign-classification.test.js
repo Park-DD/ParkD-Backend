@@ -2,6 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getRestrictionType } = require("../parking-sign-classification");
 
+test('unverified text cannot override schedules or masquerade as an all-day ban', () => {
+  const description = 'NO PARKING ANYTIME EXCEPT PERMITS';
+  assert.equal(getRestrictionType([{ description, unverified:true }]), 'unknown');
+  assert.equal(getRestrictionType([{ description, rule: {
+    type:'no_parking', days:[1], startMinutes:0, endMinutes:1440,
+  } }]), 'scheduled');
+});
+
 test("classifies an all-time no-parking sign", () => {
   assert.equal(
     getRestrictionType([{ description: "NO PARKING ANYTIME -->" }]),

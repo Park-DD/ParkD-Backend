@@ -2,7 +2,7 @@ const express = require("express");
 const { nicknameIndex } = require("../models/car-nicknames");
 const { Op } = require("sequelize");
 const { db, User, Car, ParkingSign, ParkingSpot } = require("../models");
-const { getRestrictionType } = require("../parking-sign-classification");
+const { getRestrictionType, publicRule } = require("../parking-sign-classification");
 const { getReminderDeadline } = require("../parking-reminder-rules");
 const { emailRemindersConfigured } = require("../parking-reminder-email");
 const validateBody = require("../validate-body");
@@ -74,6 +74,7 @@ function groupNearbySigns(signs, origin) {
       id: sign.sourceId,
       code: sign.signCode,
       description: sign.description,
+      ...publicRule(sign),
     });
   }
 
@@ -106,7 +107,7 @@ async function getNearbySignsFromDatabase(x, y) {
       "toStreet",
       "sideOfStreet",
       "signCode",
-      "description",
+      "description", "rule", "provenance", "flag",
       "signX",
       "signY",
       "latitude",
@@ -139,6 +140,7 @@ async function serializeSignGroup(sign, transaction) {
       id: record.sourceId,
       code: record.signCode,
       description: record.description,
+      ...publicRule(record),
     }));
   return {
     id: sign.id,

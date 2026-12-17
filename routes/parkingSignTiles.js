@@ -5,7 +5,7 @@ const proj4 = require("proj4");
 const { fromGeojsonVt } = require("vt-pbf");
 const { Op } = require("sequelize");
 const { ParkingSign } = require("../models");
-const { getRestrictionType } = require("../parking-sign-classification");
+const { getRestrictionType, publicRule } = require("../parking-sign-classification");
 const { getReminderDeadline } = require("../parking-reminder-rules");
 const { emailRemindersConfigured } = require("../parking-reminder-email");
 
@@ -82,6 +82,7 @@ function createFeatures(signs) {
       id: sign.sourceId,
       code: sign.signCode,
       description: sign.description,
+      ...publicRule(sign),
     });
     if (!groups.has(key)) {
       groups.set(key, group);
@@ -153,7 +154,7 @@ async function createTile(z, x, y) {
     },
     attributes: [
       "id", "sourceId", "street", "fromStreet", "toStreet", "sideOfStreet",
-      "signCode", "description", "signX", "signY", "latitude", "longitude",
+      "signCode", "description", "rule", "provenance", "flag", "signX", "signY", "latitude", "longitude",
     ],
   });
   const index = new geojsonvt(createFeatures(signs), {
@@ -230,6 +231,7 @@ router.get("/api/parking-signs/:signId", async (req, res, next) => {
       id: record.sourceId,
       code: record.signCode,
       description: record.description,
+      ...publicRule(record),
     }));
   const intersection = [sign.fromStreet, sign.toStreet].filter(Boolean).join(" & ");
   res
