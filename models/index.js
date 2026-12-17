@@ -78,7 +78,7 @@ async function syncDatabase() {
   const parkingSignTableName = ParkingSign.getTableName();
   if (tables.includes(parkingSignTableName)) {
     const columns = await queryInterface.describeTable(parkingSignTableName);
-    for (const field of ['borough', 'flag']) {
+    for (const field of ['borough', 'flag', 'rule', 'provenance']) {
       if (!columns[field]) {
         await queryInterface.addColumn(parkingSignTableName, field, {
           type: ParkingSign.rawAttributes[field].type,

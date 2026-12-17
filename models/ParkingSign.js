@@ -12,6 +12,8 @@ const ParkingSign = db.define("ParkingSign", {
     allowNull: false,
     unique: true,
   },
+  rule: DataTypes.JSONB,
+  provenance: DataTypes.JSONB,
   borough: DataTypes.STRING,
   flag: DataTypes.STRING,
   street: {

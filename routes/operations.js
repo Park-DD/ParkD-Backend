@@ -164,6 +164,10 @@ module.exports = function operations({ models, users }) {
         [fields.signX, fields.signY] = geographic ? [fields.longitude, fields.latitude] : require('proj4')('EPSG:4326', require('../sign-profiles/nyc.json').crs,
           [fields.longitude, fields.latitude]);
       }
+      if (sign.provenance && (sign.description !== fields.description || sign.signCode !== fields.signCode)) {
+        fields.rule = null;
+        fields.provenance = { ...sign.provenance, method: 'edited' };
+      }
       await sign.update(fields, { transaction });
       await audit(req, 'sign.updated', id, why, transaction, { before, after: sign.toJSON() });
     });

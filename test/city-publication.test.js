@@ -56,6 +56,8 @@ test('a new city publishes to map tiles and nearby search, updates and rolls bac
   }
   await publish(csv,false);
   const sign = await ParkingSign.findOne();
+  assert.equal(sign.rule.type, 'no_parking');
+  assert.equal(sign.provenance.original, 'NO PARKING ANYTIME');
   assert.equal(sign.borough,'Chicago, IL');
   assert.notEqual((await request(app,tile)).headers.get('etag'),empty.headers.get('etag'));
   const nearby = await (await request(app,'/api/parking-signs/nearby?latitude=41.8781&longitude=-87.6298')).json();
@@ -64,7 +66,9 @@ test('a new city publishes to map tiles and nearby search, updates and rolls bac
   await publish(csv.replace('NO PARKING','NO STANDING'),true);
   assert.equal(await ParkingSign.count(),1);
   assert.equal((await sign.reload()).description,'NO STANDING ANYTIME');
+  assert.equal(sign.rule.type, 'no_standing');
   const last = await Import.findOne({order:[['createdAt','DESC']]});
   await require('../sign-history').rollback(models,last.id,'admin','Regression test');
   assert.equal((await sign.reload()).description,'NO PARKING ANYTIME');
+  assert.equal(sign.rule.type, 'no_parking');
 });

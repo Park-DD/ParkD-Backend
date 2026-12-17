@@ -7,6 +7,7 @@ const proj4 = require('proj4');
 // Seattle SDOT exports Washington North coordinates in US survey feet.
 proj4.defs('EPSG:2926', '+proj=lcc +lat_0=47 +lon_0=-120.833333333333 +lat_1=48.7333333333333 +lat_2=47.5 +x_0=500000.0001016 +y_0=0 +ellps=GRS80 +towgs84=-0.991,1.9072,0.5129,-1.25033e-07,-4.6785e-08,-5.6529e-08,0 +units=us-ft +no_defs');
 const {validate,checkHeaders} = require('./sign-profiles');
+const { normalize } = require('./parking-rule');
 const nyc = require('./sign-profiles/nyc.json');
 const clean = value => value.trim().replace(/\s+/g, ' ');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -35,7 +36,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
   let schema;
   fs.mkdirSync(dir);
   const seen = new Set(), catalog = new Map(), codes = new Map();
-  const report = { rows: 0, staged: 0, excluded: {} };
+  const report = { rows: 0, staged: 0, unresolved: 0, excluded: {} };
   const review = fs.openSync(path.join(dir, 'excluded.csv'), 'wx');
   try {
     await pipeline(fs.createReadStream(input), parse({
@@ -51,7 +52,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
         return headers;
       }
     }), async function* (records) {
-      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','source_x','source_y','legacy_source_id','borough']);
+      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','rule','source_x','source_y','legacy_source_id','borough']);
       for await (const r of records) {
         const row = ++report.rows + 1;
         const incomplete = schema.some(k => !Object.hasOwn(r,k));
@@ -105,9 +106,11 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
         catalog.get(key).count++;
         const category = !profile.reviewOnly && code && Object.hasOwn(profile.categories || {},code)
           ? profile.categories[code] : 'UNKNOWN';
+        const rule = normalize(description, profile.timezone);
+        if (!rule) report.unresolved++;
         if (previewRows && previewRows.length < 5) {
           previewRows.push({
-            source_row: row, sign_code: code, description, category,
+            source_row: row, sign_code: code, description, category, rule,
             street: clean(get('street')), side: clean(get('side')),
             latitude: lat.toFixed(7), longitude: lon.toFixed(7),
           });
@@ -118,7 +121,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
         }) : '';
         yield csv([...scope,profile.timezone,row,id,get('source_id').trim(),
           ...['street','from_street','to_street','side','arrow','facing'].map(k => clean(get(k))),
-          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,'unknown',...coords,legacy,clean(r.borough || '')]);
+          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,rule ? 'parsed' : 'unknown',JSON.stringify(rule),...coords,legacy,clean(r.borough || '')]);
       }
       if (!report.rows) throw Error('No sign records found');
     }, fs.createWriteStream(path.join(dir,'signs.csv'), {flags:'wx'}));
