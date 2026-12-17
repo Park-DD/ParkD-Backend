@@ -6,6 +6,19 @@ const sign = { sideOfStreet: "N" };
 const posted = (rule, sideOfStreet = "N") => ({ sideOfStreet, description: rule });
 const sundayEvening = new Date("2026-12-14T01:30:00Z");
 
+test('approved overnight cleaning starts on its posted day and unresolved panels block delivery', () => {
+  const panel = { ...sign, provenance: { method:'admin-reviewed' }, rule: {
+    type:'street_cleaning', days:[1], startMinutes:1320, endMinutes:120, timezone:'America/New_York',
+  } };
+  const check = (...extra) => getReminderDeadline(panel, [panel, ...extra], sundayEvening);
+  assert.equal(check().time, '10:00 PM');
+  assert.equal(getReminderDeadline(panel, [panel], new Date('2026-12-15T01:30Z')).status, 'none');
+  assert.equal(check({ ...panel, rule:null }).status, 'unavailable');
+  assert.equal(check({ ...panel, flag:'Conflicting' }).status, 'unavailable');
+  panel.rule.timezone = 'America/Chicago';
+  assert.equal(check().status, 'unavailable');
+});
+
 test("derives tomorrow and the evening cutoff in New York across UTC midnight and DST", () => {
   assert.deepEqual(reminderWindow(sundayEvening), { date: "2026-12-14", weekday: 1, afterSeven: true });
   assert.equal(reminderWindow(new Date("2026-03-08T22:59:00Z")).afterSeven, false);

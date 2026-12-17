@@ -42,10 +42,19 @@ test("sends one reminder per car and deadline, retries errors, and skips moved c
   assert.deepEqual(await runParkingReminders(monday, delivery), { sent: 0, failed: 0 });
   spots.delete("corolla");
   assert.deepEqual(await runParkingReminders(tuesday, delivery), { sent: 1, failed: 0 });
+  sign.provenance = { method:'edited' };
+  assert.deepEqual(await runParkingReminders(tuesday, delivery), { sent:0, failed:0 });
+  sign.rule = { type:'street_cleaning', days:[2], startMinutes:600, endMinutes:660, timezone:'America/New_York' };
+  active.reminderEnabled = false;
+  assert.deepEqual(await runParkingReminders(tuesday, delivery), { sent:0, failed:0 });
+  active.reminderEnabled = true;
+  assert.deepEqual(await runParkingReminders(tuesday, delivery), { sent:1, failed:0 });
+  assert.deepEqual(await runParkingReminders(tuesday, delivery), { sent:0, failed:0 });
   assert.deepEqual(attempts, [
     ["civic", "2026-12-14", "8:00 AM"],
     ["corolla", "2026-12-14", "8:00 AM"],
     ["corolla", "2026-12-14", "8:00 AM"],
     ["civic", "2026-12-15", "8:00 AM"],
+    ["civic", "2026-12-15", "10:00 AM"],
   ]);
 });
