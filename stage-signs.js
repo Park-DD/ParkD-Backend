@@ -61,6 +61,8 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
           continue;
         }
         const raw = schema.map(k => r[k]);
+        // Sort by header name before hashing to preserve row identity across column reordering.
+        // Include unmapped fields because two panels can differ only in a source-specific column.
         const id = hash([scope,schema.map(k => [k,r[k]])]);
         const get = k => Object.hasOwn(profile.columns,k) ? r[profile.columns[k]] : '';
         const code = clean(get('sign_code')), description = clean(get('description'));
@@ -133,4 +135,5 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds) {
   fs.writeFileSync(path.join(dir,'profile.json'),JSON.stringify(profile,null,2)+'\n');
   return report;
 }
+
 module.exports = stage;

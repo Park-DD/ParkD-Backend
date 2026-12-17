@@ -48,6 +48,8 @@ function checkHeaders(headers, profile) {
     throw Error('CSV header mismatch. Check added columns and missing fields: '+[...new Set(missing)].join(', '));
 }
 
+// The dashboard can edit an incomplete draft. The CLI writes it alongside the requested
+// output and stops so an unattended run cannot publish guessed columns.
 function detect(input, output) {
   const fd = fs.openSync(input,'r');
   const bytes = Buffer.alloc(65536);
@@ -93,4 +95,5 @@ function detect(input, output) {
   fs.writeFileSync(output+'.mapping.json',JSON.stringify(draft,null,2)+'\n',{flag:'wx'});
   throw Error('Unrecognized or ambiguous source. Review '+output+'.mapping.json and rerun with --profile <mapping.json>');
 }
+
 module.exports = {detect,validate,checkHeaders,fields:Object.keys(aliases)};

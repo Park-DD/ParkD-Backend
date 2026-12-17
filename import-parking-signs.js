@@ -29,13 +29,16 @@ async function publish(file, models, transaction, snapshot, repeatedIds) {
   const parser = createReadStream(file).pipe(parse({columns:true}));
   let batch = [];
   let written = 0;
+
   const flush = async () => {
     if (!batch.length) return;
+    // Capture the old rows before the upsert, using the same transaction for both writes.
     await snapshot(batch);
     await ParkingSign.bulkCreate(batch, { updateOnDuplicate: updateColumns, transaction });
     written += batch.length;
     batch = [];
   };
+
   for await (const r of parser) {
     const legacy = !!r.legacy_source_id;
     // Shared pole IDs cannot identify individual panels.
@@ -78,6 +81,7 @@ async function main() {
     await models.db.close();
   }
 }
+
 if (require.main === module) main().catch(error => {
   console.error('Sign import failed:',error.message);
   process.exitCode = 1;

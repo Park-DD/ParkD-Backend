@@ -30,6 +30,7 @@ module.exports = function adminImports({ getUser, models,
   track = require('../sign-history').publishTracked, invalidate = () => require('./parkingSignTiles').clearTiles(),
   mappingDir = path.join(__dirname, '../uploads/import-mappings') }) {
   const router = express.Router();
+  // Only mappings survive a restart. A job owns its upload, staged files and preview in this process.
   const jobs = new Map();
 
   async function saveMapping(job, transaction) {
@@ -169,6 +170,8 @@ module.exports = function adminImports({ getUser, models,
     res.sendStatus(204);
   });
 
+  // Publish exactly the file produced by the last successful preview. Claim the job before
+  // starting the transaction so a second click cannot publish the same preview twice.
   router.post('/:id/approve', ({ job }, res) => {
     if (job.state !== 'ready' || !job.live || !job.report.staged)
       return res.status(409).json({ error: 'Review a nonempty US parking sign preview before publishing.' });
@@ -187,5 +190,6 @@ module.exports = function adminImports({ getUser, models,
     });
     res.sendStatus(202);
   });
+
   return router;
 };

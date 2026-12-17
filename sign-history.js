@@ -24,6 +24,8 @@ async function publishTracked(models, actor, publish) {
   });
 }
 
+// Only the latest active import can be reversed. Its snapshots assume that later imports
+// have already been undone, and the digest check protects subsequent manual edits.
 async function rollback(models, id, actor, reason) {
   const { db, Import, Event } = models;
   const conflict = message => { throw Object.assign(new Error(message), { status: 409 }); };
@@ -33,6 +35,8 @@ async function rollback(models, id, actor, reason) {
     const run = await Import.findOne({ where: { rolledBackAt: null }, order: [['createdAt','DESC']], transaction });
     if (!run || run.id !== id) conflict('Only the latest active import can be rolled back.');
     const query = sql => db.query(sql, { transaction, bind: [id] });
+    // An inserted sign has no previous row to restore. Deleting it would break any spot
+    // linked since publication, so reject the whole rollback if one such link exists.
     const [[check]] = await query(`SELECT count(*) AS total,
       bool_or(s.id IS NULL OR h.digest IS DISTINCT FROM md5(to_jsonb(s)::text)) AS changed,
       bool_or(h.previous IS NULL AND EXISTS (SELECT 1 FROM "ParkingSpots" p WHERE p."parkingSignId"=s.id)) AS linked
@@ -50,4 +54,5 @@ async function rollback(models, id, actor, reason) {
     await Event.create({ actor, action: 'import.rolled-back', target: id, reason }, { transaction });
   });
 }
+
 module.exports = { publishTracked, rollback };
