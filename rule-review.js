@@ -12,7 +12,8 @@ const candidate = z.strictObject({
 // Reserve worst-case cost before each attempt, even on timeout or provider failure.
 async function suggest(rows, timezone, provider, budget) {
   for (const row of rows) {
-    if (!provider || !Number.isSafeInteger(provider.maxCents) || provider.maxCents <= 0 ||
+    // A category description omits the Seattle panel's qualifiers and day codes.
+    if (row.sourceSchedule || !provider || !Number.isSafeInteger(provider.maxCents) || provider.maxCents <= 0 ||
         !Number.isSafeInteger(budget.remaining) || row.description.length > 500 || !row.description) continue;
     for (let attempt = 0; attempt < 2 && budget.remaining >= provider.maxCents; attempt++) {
       budget.remaining -= provider.maxCents;

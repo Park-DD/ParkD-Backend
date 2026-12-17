@@ -112,17 +112,18 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         const rule = panel ? panel.rule || null : normalize(description, profile.timezone, profile.dataset);
         if (panel?.category && !rule) report.classifiedOnly++;
         const sourceSchedule = sdot ? {
+          reason:panel?.reason, clock:panel?.clock,
           startDay:r.STARTDAY, endDay:r.ENDDAY, startTime:r.STARTTIME, endTime:r.ENDTIME,
         } : null;
         if (!rule) {
           report.unresolved++;
           if (reviewRows && reviewRows.length < 10) {
-            reviewRows.push({ source_row: row, description, sign_code: code, category, fingerprint: id });
+            reviewRows.push({ source_row: row, description, sign_code: code, category, fingerprint: id, sourceSchedule });
           }
         }
         if (previewRows && previewRows.length < 5) {
           previewRows.push({
-            source_row: row, sign_code: code, description, category, rule,
+            source_row: row, sign_code: code, description, category, rule, sourceSchedule,
             street: clean(get('street')), side: clean(get('side')),
             latitude: lat.toFixed(7), longitude: lon.toFixed(7),
           });

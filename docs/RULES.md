@@ -1,5 +1,11 @@
 # Rule rollout
 
+## Seattle
+
+[SDOT field dictionary, pp. 2–3](https://www.seattle.gov/Documents/Departments/SDOT/GIS/Street_Signs_OD.pdf) and [Parking Signs layer](https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Parking_Signs/FeatureServer/0). The layer confirms EPSG:2926 and has no weekday domain. The dictionary's weekday examples conflict with the observed 1–7 ranges. Only Sunday and Monday single-day windows are supported for noncustom R7-NPX panels with matching category and no qualifiers. The [SDOT sign legend](https://www.seattle.gov/documents/Departments/SDOT/BikeProgram/Ballard%20Bike%20Study/30_Design/Bike_Route_Study_30percent_Plans_2024-07-05.pdf#page=91) illustrates a timed NPX restriction. Never borrow its example hours.
+
+Keep source codes and validated minute offsets in provenance for review. Missing custom flags, extra text and field notes need human interpretation. Do not submit a category description by itself to the text-only AI adapter. Confirm day numbering, range inclusivity and end-of-day semantics with SDOT before automating recurring ranges.
+
 ## Austin
 
 [City field dictionary](https://data.austintexas.gov/api/views/ggnk-3ykn.json) for [Roadway Sign Assets](https://data.austintexas.gov/d/ggnk-3ykn). The message describes the panel, MUTCD code corroborates it and facing describes orientation. Do not infer arrows from facing or join separate panels by location. The numeric status domain is unlabeled. Restrict detection to the sample's QC-complete status 1 cohort with no removal date. Status alone never establishes a rule. Exact no-parking and pay-to-park panels without hours are type-only. Tow plaques and qualifiers stay unknown. Only explicit unconditional anytime wording yields a schedule.
