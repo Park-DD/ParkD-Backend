@@ -1,5 +1,11 @@
 # Rule rollout
 
+## Austin
+
+[City field dictionary](https://data.austintexas.gov/api/views/ggnk-3ykn.json) for [Roadway Sign Assets](https://data.austintexas.gov/d/ggnk-3ykn). The message describes the panel, MUTCD code corroborates it and facing describes orientation. Do not infer arrows from facing or join separate panels by location. The numeric status domain is unlabeled. Restrict detection to the sample's QC-complete status 1 cohort with no removal date. Status alone never establishes a rule. Exact no-parking and pay-to-park panels without hours are type-only. Tow plaques and qualifiers stay unknown. Only explicit unconditional anytime wording yields a schedule.
+
+The report's classifiedOnly count is a subset of unresolved. An inferred category is retained in provenance for review. It cannot set an all-day color or schedule a reminder.
+
 San Francisco monthly cleaning uses weeksOfMonth for ordinal weekdays, e.g. [1,3] means first and third. Deploy a client that displays ordinals before publishing these records. Seattle day and time codes are preserved verbatim for review pending confirmation of their semantics. A category, arrow or standalone tow-away panel cannot establish a precise schedule.
 
 Reminders reuse the current spot, opt-in and email ledger. Only NYC street cleaning with a supported suspension calendar is eligible. Overnight starts use the posted start day. A corrected deadline can generate a new email. Flagged or unresolved imported panels on the same side suppress precise reminders. The worker rechecks current data each pass. No new location history is collected.

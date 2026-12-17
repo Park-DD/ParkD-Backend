@@ -53,6 +53,7 @@ async function publish(file, models, transaction, snapshot, repeatedIds, approve
       provenance: {
         country: r.country, region: r.region, city: r.city, dataset: r.dataset,
         timezone: r.timezone, row: r.source_row, asset: r.source_id, fingerprint: r.panel_fingerprint,
+        category: r.category,
         sourceSchedule: JSON.parse(r.source_schedule || 'null'),
         original: r.raw_description, arrow: r.arrow, facing: r.facing, method: reviewed ? 'admin-reviewed' : rule ? 'parser-v1' : 'unknown',
       },
