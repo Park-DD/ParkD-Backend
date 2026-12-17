@@ -1,5 +1,7 @@
 # Rule rollout
 
+San Francisco monthly cleaning uses weeksOfMonth for ordinal weekdays, e.g. [1,3] means first and third. Deploy a client that displays ordinals before publishing these records. Seattle day and time codes are preserved verbatim for review pending confirmation of their semantics. A category, arrow or standalone tow-away panel cannot establish a precise schedule.
+
 Reminders reuse the current spot, opt-in and email ledger. Only NYC street cleaning with a supported suspension calendar is eligible. Overnight starts use the posted start day. A corrected deadline can generate a new email. Flagged or unresolved imported panels on the same side suppress precise reminders. The worker rechecks current data each pass. No new location history is collected.
 
 The admin router accepts an injected provider with predict(text, { signal, maxCents }) and a positive integer maxCents per request. Set budgetCents per upload. Defaults are disabled. Only the first ten unresolved panels are sampled, with at most two attempts each. No provider receives coordinates or raw rows. Review data handling, per-account limits and contract pricing before enabling any live adapter. Approval accepts current server-generated tokens only. Unselected suggestions expire with the job. Publication logs approved fingerprints and rules with the actor and batch.

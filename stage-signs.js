@@ -52,7 +52,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         return headers;
       }
     }), async function* (records) {
-      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','rule','source_x','source_y','legacy_source_id','borough']);
+      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','rule','source_schedule','source_x','source_y','legacy_source_id','borough']);
       for await (const r of records) {
         const row = ++report.rows + 1;
         const incomplete = schema.some(k => !Object.hasOwn(r,k));
@@ -106,7 +106,10 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         catalog.get(key).count++;
         const category = !profile.reviewOnly && code && Object.hasOwn(profile.categories || {},code)
           ? profile.categories[code] : 'UNKNOWN';
-        const rule = normalize(description, profile.timezone);
+        const rule = normalize(description, profile.timezone, profile.dataset);
+        const sourceSchedule = sdot ? {
+          startDay:r.STARTDAY, endDay:r.ENDDAY, startTime:r.STARTTIME, endTime:r.ENDTIME,
+        } : null;
         if (!rule) {
           report.unresolved++;
           if (reviewRows && reviewRows.length < 10) {
@@ -126,7 +129,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         }) : '';
         yield csv([...scope,profile.timezone,row,id,get('source_id').trim(),
           ...['street','from_street','to_street','side','arrow','facing'].map(k => clean(get(k))),
-          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,rule ? 'parsed' : 'unknown',JSON.stringify(rule),...coords,legacy,clean(r.borough || '')]);
+          lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,rule ? 'parsed' : 'unknown',JSON.stringify(rule),JSON.stringify(sourceSchedule),...coords,legacy,clean(r.borough || '')]);
       }
       if (!report.rows) throw Error('No sign records found');
     }, fs.createWriteStream(path.join(dir,'signs.csv'), {flags:'wx'}));
