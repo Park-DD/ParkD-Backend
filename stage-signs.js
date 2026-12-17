@@ -115,7 +115,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         const sourceSchedule = sdot ? {
           evidence:panel?.evidence, reason:panel?.reason, clock:panel?.clock,
           startDay:r.STARTDAY, endDay:r.ENDDAY, startTime:r.STARTTIME, endTime:r.ENDTIME,
-        } : null;
+        } : panel?.evidence || panel?.reason ? { evidence:panel.evidence, reason:panel.reason } : null;
         if (!rule) {
           report.unresolved++;
           if (reviewRows && reviewRows.length < 10) {

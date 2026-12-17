@@ -1,3 +1,4 @@
+const { corroborate } = require('./austin-inventory');
 const seattle = require('./sign-profiles/seattle.json');
 const austin = require('./sign-profiles/austin.json');
 const { normalize } = require('./parking-rule');
@@ -28,12 +29,12 @@ function cityParser(profile, headers, snapshot) {
     const text = get('sign_message').toUpperCase().replace(/\s+/g, ' ');
     const ban = /^NO PARKING(?: SYMBOL)?( AT ANY TIME| ANY ?TIME)?(?: (LEFT|RIGHT|DOUBLE) ARROW)?$/.exec(text);
     if (ban && code === 'R7-2') {
-      return { category:'NO_PARKING', arrow:ban[2],
-        rule:ban[1] ? normalize('NO PARKING ANYTIME', austin.timezone) : null };
+      return corroborate(get,{ category:'NO_PARKING', arrow:ban[2],
+        rule:ban[1] ? normalize('NO PARKING ANYTIME', austin.timezone) : null },snapshot);
     }
     const pay = /^PAY TO PARK (LEFT|RIGHT|DOUBLE) ARROW$/.exec(text);
     if (pay && code === { LEFT:'R7-22L', RIGHT:'R7-22R', DOUBLE:'R7-22' }[pay[1]])
-      return { category:'METERED_PARKING', arrow:pay[1] };
+      return corroborate(get,{ category:'METERED_PARKING', arrow:pay[1] },snapshot);
     // A supplemental towing plaque alone does not identify the prohibited act.
     return {};
   };
