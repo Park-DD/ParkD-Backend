@@ -10,16 +10,26 @@ const row = {
   STARTDAY:'2', ENDDAY:'2', STARTTIME:'730', ENDTIME:'1000',
 };
 
-test('only explicit supported single days and valid local military times produce timed restrictions', () => {
-  assert.deepEqual(parse(row).rule,{ type:'no_parking', timezone:'America/Los_Angeles',
-    days:[1], startMinutes:450, endMinutes:600 });
-  const sunday = parse({...row, STARTDAY:'1', ENDDAY:'1', STARTTIME:'0'}).rule;
-  assert.deepEqual(sunday.days,[0]);
-  assert.equal(sunday.startMinutes,0);
+test('even single day numbers need matching inventory text', () => {
+  assert.equal(parse(row).rule,undefined);
+  assert.equal(parse({...row, STARTDAY:'1', ENDDAY:'1', STARTTIME:'0'}).rule,undefined);
   for (const change of [{ENDDAY:'7'},{STARTDAY:'6',ENDDAY:'6'},{ENDTIME:'2359'},
     {ENDTIME:'2360'},{STARTTIME:''},{ENDTIME:'2400'},{STARTTIME:'2200'},
     {STARTTIME:'1000'},{SIGNTYPE:'R7-CLEAN4'},{ENDTIME:'9:00'}])
     assert.equal(parse({...row,...change}).rule,undefined);
+});
+
+test('only a matching active asset with unqualified text resolves an anytime rule', () => {
+  const { unique } = require('../city-inventory');
+  const source = {...row, COMPKEY:'12', UNITID:'SGN-2', ELMNTKEY:'19', x:'10', y:'20',
+    SIGNTYPE:'R7-NP', STARTDAY:'1', ENDDAY:'7', STARTTIME:'0', ENDTIME:'2359'};
+  const sign = {...source, x:10, y:20, CURRENT_STATUS:'INSVC', TEXT:'NO PARKING ANYTIME'};
+  const resolve = (...items) => cityParser(profile, profile.headers, { signs:unique(items,'COMPKEY') })(source);
+  assert.equal(resolve(sign).rule.endMinutes,1440);
+  assert.equal(resolve(sign,sign).rule,undefined);
+  for (const change of [{x:14},{UNITID:'other'},{CURRENT_STATUS:'REMOVED'},{ENDDAY:'6'},
+    {TEXT:'NO PARKING ANYTIME EXCEPT SUNDAY'},{CUSTOM:'Y'},{FIELDNOTES:'temp'}])
+    assert.equal(resolve({...sign,...change}).rule,undefined);
 });
 
 test('rejects custom, conflicting and remapped panels before assigning a category', () => {

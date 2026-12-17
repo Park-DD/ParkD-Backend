@@ -4,13 +4,13 @@ const { normalize } = require('./parking-rule');
 
 // Resolve display headers once per upload. Never apply the city grammar to
 // an edited mapping or fall back to generic text after a city check fails.
-function cityParser(profile, headers) {
+function cityParser(profile, headers, snapshot) {
   if (profile.dataset === seattle.dataset) {
     const matches = profile.timezone === seattle.timezone && profile.region === seattle.region &&
       profile.country === seattle.country && profile.city === seattle.city && profile.crs === seattle.crs &&
       seattle.headers.every(h => headers.includes(h)) &&
       Object.entries(seattle.columns).every(([key, name]) => profile.columns[key] === name);
-    return matches ? seattlePanel : () => ({ reason:'mapping_changed' });
+    return matches ? row => seattlePanel(row, snapshot) : () => ({ reason:'mapping_changed' });
   }
   if (profile.dataset !== austin.dataset) return null;
   const fields = new Map(headers.map(h => [h.toLowerCase().replace(/[ -]/g, '_'), h]));
@@ -55,7 +55,7 @@ function minutes(value) {
   return hour < 24 && minute < 60 ? 60 * hour + minute : null;
 }
 
-function seattlePanel(row) {
+function seattlePanel(row, snapshot) {
   const family = families.get(row.CATEGORY.trim());
   const code = row.SIGNTYPE.trim();
   if (!family || !family[0].test(code) || row.CATEGORYDESCR.trim() !== family[1])
@@ -68,15 +68,9 @@ function seattlePanel(row) {
   if (startMinutes === null || endMinutes === null || startMinutes >= endMinutes)
     return { category, reason:'check_clock_range' };
   const clock = { startMinutes, endMinutes };
-  // SDOT's dictionary gives 1=Sunday and 2=Monday, but calls 6 Saturday
-  // and does not define 7. Do not extrapolate or treat 2359 as midnight.
-  const day = row.STARTDAY.trim();
-  if (day !== row.ENDDAY.trim() || !['1','2'].includes(day))
-    return { category, clock, reason:'check_weekday_codes' };
-  if (code !== 'R7-NPX' || endMinutes === 1439)
-    return { category, clock, reason:'check_panel_limits' };
-  return { category, rule:{ type:'no_parking', timezone:seattle.timezone,
-    days:[Number(day)-1], ...clock } };
+  // Day codes alone conflict with SDOT legends and can omit ordinal weeks.
+  return require('./city-inventory').seattleRule(row, snapshot) ||
+    { category, clock, reason:'check_weekday_codes' };
 }
 
 module.exports = { cityParser };
