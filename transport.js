@@ -11,16 +11,17 @@ function installTransport(app, env = process.env) {
   if (production && !origins.length) throw Error('Configure PARKD_WEB_ORIGINS');
   if (env.PARKD_TRUSTED_PROXIES) app.set('trust proxy', env.PARKD_TRUSTED_PROXIES);
   app.disable('x-powered-by');
+  const localOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+  const allowedOrigins = production ? origins : [...origins, localOrigin];
   app.use((req,res,next) => {
     if (production && !req.secure && !(req.method === 'GET' && req.path === '/health'))
       return res.status(403).json({error:'HTTPS required.'});
     const origin = req.get('origin');
-    if (origin && !origins.includes(origin) &&
-        (production || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)))
+    if (origin && !origins.includes(origin) && (production || !localOrigin.test(origin)))
       return res.status(403).json({error:'Untrusted web origin.'});
     next();
   });
-  app.use(cors({origin:true}));
+  app.use(cors({origin: allowedOrigins}));
   return origins;
 }
 
