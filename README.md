@@ -147,7 +147,7 @@ Write endpoints validate their request bodies and reject unknown fields, includi
 - `PUT /api/parking-state/current` replaces the current spot for the specified car. Required fields are `carId` and `location` with numeric `latitude` and `longitude`. Optional fields are `signId`, `note`, and the boolean `reminderEnabled`. The sign and note may be `null`.
 - `GET /api/parking-signs/tiles/:z/:x/:y.pbf` returns a cacheable Mapbox Vector Tile for zoom levels 16–20. Tile bounds are queried against the imported PostgreSQL coordinates; sign categories, panel counts, and street sides are encoded into the tile. The response includes an ETag and public cache headers.
 - `GET /api/parking-signs/:signId` returns complete rule descriptions for a mapped sign location. The map calls this after a user taps a tile feature.
-- `GET /api/parking-signs/nearby?latitude=...&longitude=...` remains available to authenticated clients as a center-radius lookup.
+- Authenticated clients must use `POST /api/parking-signs/nearby` with a JSON body such as `{"latitude":41.88,"longitude":-87.63}`. This replaces GET to keep coordinates out of URL logs. Do not log request bodies.
 - `GET /health` is a public health check.
 
 ## Profile admin dashboard
