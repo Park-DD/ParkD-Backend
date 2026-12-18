@@ -46,6 +46,7 @@ async function start() {
       return res.status(401).json({ error: "Authentication required." });
     }
     req.clerkUserId = userId;
+    req.factorAges = auth.sessionClaims?.fva;
     next();
   });
 

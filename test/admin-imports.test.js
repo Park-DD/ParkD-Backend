@@ -14,7 +14,7 @@ function setup(t, options = {}) {
   t.after(() => fs.rmSync(mappingDir, {recursive:true, force:true}));
   const writes = [];
   app.use(express.json());
-  app.use((req, res, next) => { req.clerkUserId = req.headers.owner; next(); });
+  app.use((req, res, next) => { req.factorAges = [0,0]; req.clerkUserId = req.headers.owner; next(); });
   app.use(router({
     mappingDir, ...options,
     track: (models, actor, publish) => models.db.transaction(tx => publish(tx, async () => {})),

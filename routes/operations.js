@@ -62,11 +62,7 @@ module.exports = function operations({ models, users }) {
     res.status(201).json({ submitted: true });
   });
 
-  router.use('/admin', async (req, res, next) => {
-    const user = await users.getUser(req.clerkUserId);
-    if (user.banned || user.publicMetadata?.role !== 'admin') fail(403, 'Admin access required.');
-    next();
-  });
+  router.use('/admin', require('../admin-access')(id => users.getUser(id)));
 
   router.get('/admin/overview', async (req, res) => {
     const today = new Date().toISOString().slice(0, 10);
