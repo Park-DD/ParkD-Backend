@@ -22,6 +22,7 @@
     "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
     "geojson-vt": "^5.0.4",
     "pf": "^0.0.7",
     "pg": "^8.23.0",
