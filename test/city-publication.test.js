@@ -60,7 +60,9 @@ test('a new city publishes to map tiles and nearby search, updates and rolls bac
   assert.equal(sign.provenance.original, 'NO PARKING ANYTIME');
   assert.equal(sign.borough,'Chicago, IL');
   assert.notEqual((await request(app,tile)).headers.get('etag'),empty.headers.get('etag'));
-  const nearby = await (await request(app,'/api/parking-signs/nearby?latitude=41.8781&longitude=-87.6298')).json();
+  const nearby = await (await request(app,'/api/parking-signs/nearby',{
+    method:'POST',body:{latitude:41.8781,longitude:-87.6298}
+  })).json();
   assert.deepEqual(nearby[0].signs[0].rule,sign.rule);
   assert.equal(nearby[0].signs[0].provenance,undefined);
   assert.equal(nearby[0].id,sign.id);

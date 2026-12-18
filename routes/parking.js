@@ -19,14 +19,6 @@ class ApiError extends Error {
   }
 }
 
-function requireNumber(value, name, minimum, maximum) {
-  const number = Number(value);
-  if (value === undefined || value === null || value === "" || !Number.isFinite(number) || number < minimum || number > maximum) {
-    throw new ApiError(400, `${name} must be a number between ${minimum} and ${maximum}.`);
-  }
-  return number;
-}
-
 function requireUuid(value, name) {
   if (!uuid.safeParse(value).success) {
     throw new ApiError(400, `${name} is invalid.`);
@@ -374,11 +366,11 @@ router.put("/parking-state/current", validateBody(currentParkingBody), async (re
   });
 });
 
-router.get("/parking-signs/nearby", async (req, res) => {
-  const latitude = requireNumber(req.query.latitude, "latitude", -90, 90);
-  const longitude = requireNumber(req.query.longitude, "longitude", -180, 180);
+router.post("/parking-signs/nearby", validateBody(currentParkingBody.shape.location), async (req, res) => {
+  const { latitude, longitude } = req.body;
   res
     .status(200)
+    .set("Cache-Control", "no-store")
     .set("X-Data-Source", "postgres")
     .json(await getNearbySignsFromDatabase(longitude, latitude));
 });
