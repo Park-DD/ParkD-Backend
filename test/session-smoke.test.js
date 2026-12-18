@@ -20,12 +20,23 @@ test('review a proposal, park, send once across concurrent workers, clear and ro
   process.env.NYC_ASP_EXTRA_SUSPENSIONS = '';
   const models = require('../models');
   const { db, syncDatabase, ParkingSign, Import, User, Car, Event } = models;
+  const role = 'runtime_' + name;
+  await admin.query('CREATE ROLE ' + role);
   t.after(async () => {
     await db.close();
     await admin.query('DROP DATABASE ' + name);
+    await admin.query('DROP ROLE ' + role);
     await admin.end();
   });
   await syncDatabase();
+  const { grantRuntime, runtimeReady } = require('../database-access');
+  await assert.rejects(runtimeReady(models,true),/unprivileged/);
+  await grantRuntime(db,role);
+  db.addHook('afterConnect',connection => connection.query('SET ROLE '+role));
+  await db.query('SET ROLE '+role);
+  await runtimeReady(models,true);
+  await assert.rejects(db.query('CREATE TABLE public.forbidden (id integer)'),/permission denied/);
+  await assert.rejects(db.query('DELETE FROM "AdminEvents"'),/permission denied/);
   t.mock.timers.enable({ apis:['Date'], now:Date.parse('2026-12-14T01:30Z') });
   const user = await User.create({ clerkUserId:'tester' });
   const car = await Car.create({ userId:user.id, name:'Demo', make:'Test', model:'Sample' });

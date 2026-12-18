@@ -4,6 +4,7 @@
   "description": "",
   "main": "app.js",
   "scripts": {
+    "db:migrate": "node migrate.js",
     "test": "node --test",
     "dev": "nodemon app.js",
     "start": "node app.js",
