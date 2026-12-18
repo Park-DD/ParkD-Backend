@@ -21,9 +21,9 @@ const updateColumns = [
 ];
 
 async function publish(file, models, transaction, snapshot, repeatedIds, approved = new Map()) {
-  const {ParkingSign,syncDatabase} = models;
+  const {ParkingSign} = models;
   if (!transaction) {
-    await syncDatabase();
+    await require('./database-access').runtimeReady(models);
     return require('./sign-history').publishTracked(models, 'cli', (tx, capture) => publish(file, models, tx, capture, repeatedIds));
   }
   const parser = createReadStream(file).pipe(parse({columns:true}));

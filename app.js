@@ -25,7 +25,6 @@ async function start() {
   const { clerkMiddleware, getAuth } = require("@clerk/express");
   const parkingRouter = require("./routes/parking");
   const { router: parkingSignTilesRouter } = require("./routes/parkingSignTiles");
-  const { syncDatabase } = require("./models");
   const { startParkingReminderWorker } = require("./parking-reminder-worker");
 
   // Clerk runs globally, while public sign tiles are mounted before user-authenticated API routes.
@@ -81,7 +80,7 @@ async function start() {
     });
   });
 
-  await syncDatabase();
+  await require('./database-access').runtimeReady(models);
   const port = Number(process.env.PORT) || 3000;
   const server = app.listen(port, "0.0.0.0");
   server.once("listening", () => {
