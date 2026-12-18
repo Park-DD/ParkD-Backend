@@ -48,6 +48,20 @@ function setup(t, options = {}) {
   return {upload,call,wait,writes};
 }
 
+test('uploads and previews share a per-admin budget without blocking cleanup', async t => {
+  const {upload,call} = setup(t);
+  const job = await upload('longitude,latitude,legend\n-87,41,NO PARKING ANYTIME\n');
+  const path = '/' + job.id;
+  for (let i=0; i<11; i++) assert.equal((await call('/',{})).status,415);
+  for (const url of ['/',path+'/preview']) {
+    const response = await call(url,{});
+    assert.equal(response.status,429);
+    assert.ok(Number(response.headers.get('retry-after')) > 0);
+  }
+  assert.equal((await call('/',{},'second-admin')).status,415);
+  assert.equal((await call(path,null,'admin','DELETE')).status,204);
+});
+
 test('only explicit current suggestions publish, even when the provider fails or returns extra fields', async t => {
   let calls = 0;
   const rule = { type: 'no_parking', days: [1], startMinutes: 60, endMinutes: 120 };

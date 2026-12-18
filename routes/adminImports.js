@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -55,7 +56,13 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
 
   router.use(require('../admin-access')(getUser));
 
-  router.post('/', async (req, res) => {
+  // Jobs and this shared upload/preview budget are local to the API process.
+  const importRate = rateLimit({
+    windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false,
+    keyGenerator: req => req.clerkUserId,
+    message: {error: 'Too many upload or preview attempts. Wait before retrying.'}
+  });
+  router.post('/', importRate, async (req, res) => {
     if (!req.is('text/csv')) return res.status(415).json({ error: 'Choose a CSV file.' });
     if (Number(req.headers['content-length']) > limit) return res.sendStatus(413);
     const owned = [...jobs.values()].filter(j => j.owner === req.clerkUserId);
@@ -127,7 +134,7 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
     res.sendStatus(204);
   });
 
-  router.post('/:id/preview', ({ job, body }, res) => {
+  router.post('/:id/preview', importRate, ({ job, body }, res) => {
     if (busy(job) || job.state === 'published') return res.sendStatus(409);
     const running = [...jobs.values()].filter(j => j.state === 'staging');
     if (running.length >= 2 || running.some(j => j.owner === job.owner))
