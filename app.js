@@ -1,7 +1,7 @@
 require("dotenv").config({ quiet: true });
 
 const express = require("express");
-const cors = require("cors");
+const installTransport = require("./transport");
 const logRequest = require("./request-logging");
 
 const app = express();
@@ -29,8 +29,8 @@ async function start() {
   const { startParkingReminderWorker } = require("./parking-reminder-worker");
 
   // Clerk runs globally, while public sign tiles are mounted before user-authenticated API routes.
-  app.use(clerkMiddleware());
-  app.use(cors());
+  const origins = installTransport(app);
+  app.use(clerkMiddleware(process.env.NODE_ENV === 'production' ? { authorizedParties: origins } : {}));
   app.use(express.json({ limit: "32kb" }));
 
   app.use(parkingSignTilesRouter);
