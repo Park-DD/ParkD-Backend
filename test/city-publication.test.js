@@ -24,7 +24,7 @@ test('a new city publishes to map tiles and nearby search, updates and rolls bac
   await db.query('CREATE TABLE "ParkingSpots" ("parkingSignId" uuid)');
   const app = express();
   app.use(express.json());
-  app.use((req,res,next) => { req.clerkUserId = 'admin'; next(); });
+  app.use((req,res,next) => { req.factorAges = [0,0]; req.clerkUserId = 'admin'; next(); });
   app.use('/imports',require('../routes/adminImports')({
     models, getUser: async () => ({publicMetadata:{role:'admin'}}),
   }));

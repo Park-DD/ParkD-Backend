@@ -31,7 +31,7 @@ test('review a proposal, park, send once across concurrent workers, clear and ro
   const car = await Car.create({ userId:user.id, name:'Demo', make:'Test', model:'Sample' });
   const app = express();
   app.use(express.json());
-  app.use((req,res,next) => { req.clerkUserId = 'tester'; next(); });
+  app.use((req,res,next) => { req.factorAges = [0,0]; req.clerkUserId = 'tester'; next(); });
   app.use('/imports', require('../routes/adminImports')({
     models, getUser:async () => ({publicMetadata:{role:'admin'}}), budgetCents:1,
     provider:{ maxCents:1, predict:async () => ({

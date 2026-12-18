@@ -47,13 +47,7 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
     fs.rm(job.dir, { recursive: true, force: true }, () => {});
   }
 
-  router.use(async (req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    if (!req.clerkUserId) return res.sendStatus(401);
-    const user = await getUser(req.clerkUserId);
-    if (user.banned || user.publicMetadata?.role !== 'admin') return res.status(403).json({ error: 'Admin access required.' });
-    next();
-  });
+  router.use(require('../admin-access')(getUser));
 
   router.post('/', async (req, res) => {
     if (!req.is('text/csv')) return res.status(415).json({ error: 'Choose a CSV file.' });
