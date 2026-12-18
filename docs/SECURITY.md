@@ -1,5 +1,11 @@
 # Release checks
 
+## Retention job
+
+Before rollout choose retention periods and provision a separate unprivileged PARKD_RETENTION_ROLE during migration. Set RETENTION_DATABASE_URL only on a daily scheduler running npm run retention:run. Start in dry run. Check aggregate counts and recovery backups, then set PARKD_RETENTION_APPLY=1 on that scheduler to enable deletion. Unset it to stop deletion. Deleted data requires backup restoration.
+
+PARKD_VISIT_DAYS defaults to 30 UTC calendar days including today. PARKD_DELIVERY_DAYS and PARKD_CLOSED_REPORT_DAYS default to 90 days. Valid range is 30–3650 days. Closed reports age from their last update. Delivery dashboard totals reflect retained history. No deletion of open reports, current parking sessions, account records, admin audit trails or rollback snapshots. Decide separate backup and audit retention before rollout.
+
 ## Imports
 
 Per API instance allow eight jobs and two concurrent staging workers. Each admin gets four jobs and one worker. A job allows 512 MiB input and 1 GiB of CSV output, one million rows, 256 columns, 64 KiB parser records and 16K characters per field. Worker old space is limited to 512 MiB. PARKD_IMPORT_TIMEOUT_MS defaults to five minutes for upload and staging separately. Use a private per-instance temporary volume with disk limits. Expired v2 folders are reclaimed on startup after 24 hours. Existing pre-upgrade temporary directories need operator review. Publication stays transactional.
