@@ -22,7 +22,16 @@ function parkingPanel(row, code, description) {
 
 // Write normalized signs and excluded rows separately. The optional repeatedIds set is
 // both the switch for additional US publication checks and an output consumed by publish().
-async function stage(input, dir, profile = nyc, previewRows, repeatedIds, reviewRows) {
+async function stage(input, dir, profile = nyc, previewRows, repeatedIds, reviewRows, limits = {}) {
+  const budget = limits.outputBytes ?? 1024 * 1024 * 1024;
+  let bytes = 0;
+  const exceeded = () => { throw Object.assign(Error('Preview quota exceeded'),{code:'PREVIEW_LIMIT'}); };
+  const account = value => {
+    bytes += Buffer.byteLength(value);
+    if (bytes > budget) exceeded();
+    return value;
+  };
+  const lineCSV = fields => account(csv(fields));
   const snapshot = require('./city-inventory').inventory(profile);
   const publishingUS = !!repeatedIds;
   const seattle = require('./sign-profiles/seattle.json');
@@ -42,26 +51,30 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
   const review = fs.openSync(path.join(dir, 'excluded.csv'), 'wx');
   try {
     await pipeline(fs.createReadStream(input), parse({
+      max_record_size: limits.record ?? 65536,
       bom: true, delimiter: profile.delimiter, skip_empty_lines: true,
       // ArcGIS drops trailing coordinates entirely for missing geometries.
       relax_column_count_less: sdot,
       // SDOT includes literal quotes inside unquoted location descriptions.
       relax_quotes: sdot,
       columns(headers) {
+        if (headers.length > 256) exceeded();
         checkHeaders(headers,profile);
         parsePanel = cityParser(profile, headers, snapshot);
         schema = [...headers].sort();
-        fs.writeSync(review, csv(['source_row','reason',...schema]));
+        fs.writeSync(review, lineCSV(['source_row','reason',...schema]));
         return headers;
       }
     }), async function* (records) {
-      yield csv(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','rule','source_schedule','source_x','source_y','legacy_source_id','borough']);
+      yield lineCSV(['country','region','city','dataset','timezone','source_row','panel_fingerprint','source_id','street','from_street','to_street','side','arrow','facing','latitude','longitude','sign_code','description','raw_description','notes','category','rule_status','rule','source_schedule','source_x','source_y','legacy_source_id','borough']);
       for await (const r of records) {
         const row = ++report.rows + 1;
+        if (report.rows > (limits.rows ?? 1000000) ||
+            Object.values(r).some(value => value.length > (limits.field ?? 16384))) exceeded();
         const incomplete = schema.some(k => !Object.hasOwn(r,k));
         if (incomplete) {
           report.excluded.incomplete_row = (report.excluded.incomplete_row || 0) + 1;
-          fs.writeSync(review, csv([row,'incomplete_row',...schema.map(k => r[k] ?? '')]));
+          fs.writeSync(review, lineCSV([row,'incomplete_row',...schema.map(k => r[k] ?? '')]));
           continue;
         }
         const raw = schema.map(k => r[k]);
@@ -91,7 +104,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         else if (seen.has(id)) reason = 'exact_duplicate';
         if (reason) {
           report.excluded[reason] = (report.excluded[reason] || 0) + 1;
-          fs.writeSync(review, csv([row,reason,...raw]));
+          fs.writeSync(review, lineCSV([row,reason,...raw]));
           continue;
         }
         if (publishingUS) {
@@ -133,7 +146,7 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
         const legacy = profile === nyc ? 'csv:'+get('source_id').trim()+':'+hash({
           ...Object.fromEntries(nyc.headers.map(k => [k,r[k].trim()])),sign_x_coord:coords[0],sign_y_coord:coords[1]
         }) : '';
-        yield csv([...scope,profile.timezone,row,id,get('source_id').trim(),
+        yield lineCSV([...scope,profile.timezone,row,id,get('source_id').trim(),
           ...['street','from_street','to_street','side'].map(k => clean(get(k))),panel?.arrow || clean(get('arrow')),clean(get('facing')),
           lat.toFixed(7),lon.toFixed(7),code,description,get('description'),get('notes'),category,rule ? 'parsed' : 'unknown',JSON.stringify(rule),JSON.stringify(sourceSchedule),...coords,legacy,clean(r.borough || '')]);
       }
@@ -143,8 +156,8 @@ async function stage(input, dir, profile = nyc, previewRows, repeatedIds, review
     fs.closeSync(review);
   }
   const variants = [...catalog.values()].sort((a,b) => b.count-a.count);
-  fs.writeFileSync(path.join(dir,'catalog.csv'), csv(['sign_code','description','panel_count','descriptions_for_code']) +
-    variants.map(v => csv([v.code,v.description,v.count,codes.get(v.code)])).join(''));
+  fs.writeFileSync(path.join(dir,'catalog.csv'), lineCSV(['sign_code','description','panel_count','descriptions_for_code']) +
+    variants.map(v => lineCSV([v.code,v.description,v.count,codes.get(v.code)])).join(''));
   report.codes = codes.size;
   report.variants = variants.length;
   report.multipleDescriptions = [...codes.values()].filter(n => n > 1).length;

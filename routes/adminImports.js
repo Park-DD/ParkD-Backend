@@ -8,7 +8,7 @@ const { pipeline } = require('node:stream/promises');
 const { detect, fields, validate, checkHeaders } = require('../sign-profiles');
 const nyc = require('../sign-profiles/nyc.json');
 const inferCity = require('../detect-city');
-const stage = require('../stage-signs');
+const preview = require('../import-worker');
 const { publish } = require('../import-parking-signs');
 
 const limit = 512 * 1024 * 1024;
@@ -16,6 +16,8 @@ const busy = job => ['staging', 'publishing'].includes(job.state);
 
 function previewError(error) {
   // Parser messages may contain raw uploaded data. Only return safe diagnostics.
+  if (['PREVIEW_LIMIT','CSV_MAX_RECORD_SIZE','ERR_WORKER_OUT_OF_MEMORY'].includes(error?.code))
+    return 'Preview exceeded a processing limit. Split the file or shorten large records.';
   const line = Number.isInteger(error?.lines) ? ' near line ' + error.lines : '';
   if (error?.code === 'INVALID_CRS') return 'Unsupported coordinate system. Check the EPSG code or PROJ definition.';
   if (error?.code === 'ENOSPC') return 'The server ran out of temporary storage while preparing the preview.';
@@ -28,10 +30,14 @@ function previewError(error) {
 
 module.exports = function adminImports({ getUser, models, provider, budgetCents = 0,
   track = require('../sign-history').publishTracked, invalidate = () => require('./parkingSignTiles').clearTiles(),
+  stagingRoot = path.join(os.tmpdir(),'parkd-staging-v2'), limits = {},
   mappingDir = path.join(__dirname, '../uploads/import-mappings') }) {
   const router = express.Router();
   // Only mappings survive a restart. A job owns its upload, staged files and preview in this process.
   const jobs = new Map();
+  require('../import-storage').prepare(stagingRoot);
+  const timeout = Number(process.env.PARKD_IMPORT_TIMEOUT_MS || 300000);
+  if (!Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 1800000) throw Error('Invalid import timeout');
 
   async function saveMapping(job, transaction) {
     if (models.SignMapping) {
@@ -52,8 +58,9 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
   router.post('/', async (req, res) => {
     if (!req.is('text/csv')) return res.status(415).json({ error: 'Choose a CSV file.' });
     if (Number(req.headers['content-length']) > limit) return res.sendStatus(413);
-    if (jobs.size >= 8) return res.status(429).json({ error: 'Too many open imports. Close a preview first.' });
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parkd-import-'));
+    const owned = [...jobs.values()].filter(j => j.owner === req.clerkUserId);
+    if (jobs.size >= 8 || owned.length >= 4) return res.status(429).json({ error: 'Too many open imports. Close a preview first.' });
+    const dir = fs.mkdtempSync(path.join(stagingRoot, 'job-'));
     const job = { id: randomUUID(), owner: req.clerkUserId, dir, state: 'uploading' };
     jobs.set(job.id, job);
     try {
@@ -65,7 +72,7 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
           if (size > limit) throw Error('File too large');
           yield chunk;
         }
-      }, fs.createWriteStream(job.input));
+      }, fs.createWriteStream(job.input,{flags:'wx',mode:0o600}),{signal:AbortSignal.timeout(timeout)});
       const detected = detect(job.input);
       job.recognized = !!detected.city;
       if (!job.recognized) inferCity(job.input, detected);
@@ -122,6 +129,9 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
 
   router.post('/:id/preview', ({ job, body }, res) => {
     if (busy(job) || job.state === 'published') return res.sendStatus(409);
+    const running = [...jobs.values()].filter(j => j.state === 'staging');
+    if (running.length >= 2 || running.some(j => j.owner === job.owner))
+      return res.status(429).json({error:'Wait for a running preview to finish.'});
     const profile = body?.profile;
     try {
       validate(profile);
@@ -142,13 +152,14 @@ module.exports = function adminImports({ getUser, models, provider, budgetCents 
     if (job.output) fs.rm(job.output, { recursive: true, force: true }, () => {});
     job.output = output;
     job.file = path.join(output, 'signs.csv');
-    const rows = [], review = [];
     job.review = [];
     job.budget ??= { remaining: budgetCents };
     // A shared ID can represent several panels on a pole. Staging discovers those collisions
     // across the entire file before the publisher splits the accepted rows into batches.
     job.repeatedIds = job.live && !legacy ? new Set() : null;
-    stage(job.input, output, mapping, rows, job.repeatedIds, review).then(async report => {
+    preview({ input:job.input, output, profile:mapping, legacy:mapping === nyc,
+      repeated:job.repeatedIds, limits },timeout).then(async ({report,rows,review,repeated}) => {
+      job.repeatedIds = repeated;
       if (job.live) await require('../rule-review').suggest(review, mapping.timezone, provider, job.budget);
       job.review = review;
       job.rows = rows;

@@ -38,7 +38,7 @@ function setup(t, options = {}) {
     return job;
   }
   async function wait(url) {
-    for (let i=0; i<100; i++) {
+    for (let i=0; i<1000; i++) {
       const result = await (await call(url)).json();
       if (!['staging','publishing'].includes(result.state)) return result;
       await new Promise(resolve => setTimeout(resolve,10));
@@ -211,6 +211,19 @@ test('ambiguous places and unsupported coordinates stay editable, empty previews
   assert.equal((await call(url+'/preview',{profile:job.profile})).status,202);
   assert.equal((await wait(url)).report.staged,0);
   assert.equal((await call(url+'/approve',{})).status,409);
+  assert.equal(writes.length,0);
+});
+
+test('admin quota rejects a fifth open job and over-budget rows never reach publication',async t => {
+  const {upload,call,wait,writes} = setup(t,{limits:{rows:1}});
+  const csv = 'Lat,Lon,Description\n41.8781,-87.6298,NO PARKING\n41.87,-87.63,NO PARKING';
+  const job = await upload(csv);
+  const url = '/'+job.id;
+  await call(url+'/preview',{profile:job.profile});
+  assert.match((await wait(url)).error,/processing limit/);
+  assert.equal((await call(url+'/approve',{})).status,409);
+  for (let i=0;i<3;i++) await upload(csv);
+  await assert.rejects(upload(csv),error => error.actual === 429);
   assert.equal(writes.length,0);
 });
 
