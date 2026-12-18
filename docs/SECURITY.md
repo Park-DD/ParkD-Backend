@@ -1,5 +1,9 @@
 # Release checks
 
+## Imports
+
+Per API instance allow eight jobs and two concurrent staging workers. Each admin gets four jobs and one worker. A job allows 512 MiB input and 1 GiB of CSV output, one million rows, 256 columns, 64 KiB parser records and 16K characters per field. Worker old space is limited to 512 MiB. PARKD_IMPORT_TIMEOUT_MS defaults to five minutes for upload and staging separately. Use a private per-instance temporary volume with disk limits. Expired v2 folders are reclaimed on startup after 24 hours. Existing pre-upgrade temporary directories need operator review. Publication stays transactional.
+
 ## Database rollout
 
 Provision a fresh runtime login without ownership, inherited owner membership, schema CREATE, CREATEDB or CREATEROLE. PostgreSQL 15+ public schema defaults are assumed. Use a distinct migration job with MIGRATION_DATABASE_URL set to the schema owner and PARKD_RUNTIME_ROLE set to the login name. Back up first and run npm run db:migrate in a maintenance window. The command uses existing idempotent upgrades and grants the application table privileges. Re-running grants does not revoke old privileges. Never inject migration credentials into the API, importer or worker.
